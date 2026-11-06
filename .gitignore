@@ -1,0 +1,32 @@
+# colcon build output
+/build/
+/install/
+/log/
+
+# Simulation and unused packages stay on the laptop only
+/src/limo_ros2/
+/src/sub/
+
+# Maps and tracks are regenerated on the day
+/my_map.pgm
+/my_map.yaml
+/src/Raceline-Optimization/maps/my_map.*
+/src/Raceline-Optimization/inputs/tracks/my_map.csv
+
+# Raceline-Optimization local output and upstream history
+/src/Raceline-Optimization/build/
+/src/Raceline-Optimization/install/
+/src/Raceline-Optimization/log/
+/src/Raceline-Optimization/.git.upstream/
+
+# Python and editor files
+__pycache__/
+*.pyc
+*.swp
+.ipynb_checkpoints/
+
+# Secrets must never be committed
+.env
+.git-credentials
+*.pem
+*.key

@@ -1,0 +1,11 @@
+numpy
+matplotlib==3.3.1
+git+https://github.com/CL2-UWaterloo/trajectory_planning_helpers.git
+# the following is required for minimum time optimization only
+casadi>=3.6.0
+scipy>=1.8.0
+scikit-learn>=1.0.0
+scikit-image
+PyYAML
+pandas
+argparse

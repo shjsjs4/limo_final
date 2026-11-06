@@ -1,0 +1,304 @@
+#!/usr/bin/env python
+# coding: utf-8
+
+# # Map Converter
+# This is a Jupyter Notebook to Convert a `.png` or `.pgm` + `.yaml` of a map into a `.csv` that can be fed into the TUMFTM functions.
+# 
+# High Level Steps:
+# 1. Get the Euclidean Distance Transform of the map
+# 2. Apply skeletonization to the map to extract centerlines
+# 3. Run DFS to extract the centerline xy coordinates in order
+# 4. Apply the transformations to go from pixel to meter coordinate frame
+# 
+# 
+# Map Conditions:
+# - Map edges should be well defined, inside should be white, walls are black and outside is grey
+
+# In[169]:
+
+
+import numpy as np
+from skimage.morphology import skeletonize
+import matplotlib.pyplot as plt
+import yaml
+import scipy
+from scipy.ndimage import distance_transform_edt as edt
+from PIL import Image
+import os
+
+
+# In[170]:
+
+
+MAP_NAME = "my_map"
+
+TRACK_WIDTH_MARGIN = 0.15 # Extra Safety margin, in meters
+
+
+# In[171]:
+
+
+# Modified from https://github.com/CL2-UWaterloo/Head-to-Head-Autonomous-Racing/blob/main/gym/f110_gym/envs/laser_models.py
+# load map image
+
+if os.path.exists(f"maps/{MAP_NAME}.png"):
+    map_img_path = f"maps/{MAP_NAME}.png"
+elif os.path.exists(f"maps/{MAP_NAME}.pgm"):
+    map_img_path = f"maps/{MAP_NAME}.pgm"
+else:
+    raise Exception("Map not found!")
+
+map_yaml_path = f"maps/{MAP_NAME}.yaml"
+raw_map_img = np.array(Image.open(map_img_path).transpose(Image.FLIP_TOP_BOTTOM))
+raw_map_img = raw_map_img.astype(np.float64)
+
+plt.figure(figsize=(10, 10))
+plt.imshow(raw_map_img, cmap='gray', origin='lower')
+
+
+# In[172]:
+
+
+# grayscale -> binary. Converts grey to black
+map_img = raw_map_img.copy()
+map_img[map_img <= 210.] = 0
+map_img[map_img > 210.] = 1
+
+map_height = map_img.shape[0]
+# map_width = map_img.shape[1]
+map_img
+plt.figure(figsize=(10, 10))
+plt.imshow(map_img, cmap='gray', origin='lower')
+
+
+# In[173]:
+
+
+plt.figure(figsize=(10, 10))
+# Calculate Euclidean Distance Transform (tells us distance to nearest wall)
+dist_transform = scipy.ndimage.distance_transform_edt(map_img)
+# [LIMO] 한 바퀴만 매핑하면 벽이 군데군데 끊겨서 빈 공간이 볼록 튀어나오고, 그 때문에 중심선에 곁가지가 생긴다.
+# 중심선을 찾을 때만 벽을 2칸(10cm) 두껍게 해서 작은 틈을 메운다. 트랙 폭(벽까지 거리)은 원래 지도(dist_transform)로 계산.
+map_closed = 1 - scipy.ndimage.binary_dilation(map_img == 0, iterations=2)
+dist_closed = scipy.ndimage.distance_transform_edt(map_closed)
+plt.imshow(dist_transform, cmap='gray', origin='lower')
+
+
+# In[174]:
+
+
+# Threshold the distance transform to create a binary image
+THRESHOLD = 0.45 # You should play around with this number. Is you say hairy lines generated, either clean the map so it is more curvy or increase this number
+centers = dist_closed > THRESHOLD*dist_closed.max()
+plt.figure(figsize=(10, 10))
+plt.imshow(centers, origin='lower', cmap='gray')
+
+
+# In[175]:
+
+
+plt.figure(figsize=(10, 10))
+centerline = skeletonize(centers)
+
+# [LIMO] 중심선 곁가지 제거: 끝점(이웃 점이 1개 이하)을 반복해서 깎으면 트랙 한 바퀴 고리만 남는다.
+# 곁가지가 남아 있으면 아래 DFS 가 가지 끝에서 멀리 떨어진 점으로 건너뛰어 'normals are crossed' 오류가 난다.
+def prune_spurs(skel):
+    skel = skel.copy().astype(bool)
+    kernel = np.ones((3, 3))
+    kernel[1, 1] = 0
+    while True:
+        nb = scipy.ndimage.convolve(skel.astype(int), kernel, mode='constant')
+        ends = skel & (nb <= 1)
+        if not ends.any():
+            return skel
+        skel[ends] = False
+
+centerline = prune_spurs(centerline)
+if not centerline.any():
+    raise Exception('중심선이 고리 모양이 아닙니다. 지도에서 트랙 벽이 크게 끊긴 곳이 없는지 확인하고 다시 매핑하세요.')
+plt.imshow(centerline, origin='lower', cmap='gray')
+
+
+# In[176]:
+
+
+# The centerline has the track width encoded
+plt.figure(figsize=(10, 10))
+centerline_dist = np.where(centerline, dist_transform, 0)
+plt.imshow(centerline_dist, origin='lower', cmap='gray')
+
+
+# In[177]:
+
+
+LEFT_START_Y = map_height // 2 - 120
+
+
+# In[178]:
+
+
+NON_EDGE = 0.0
+# Use DFS to extract the outer edge
+# LEFT_START_Y 가 음수면 numpy 가 아래에서부터 세어 탐색은 되지만, 저장되는 y 좌표가 맵 높이만큼 음수로 밀린다
+# (예전 global_path_publisher 의 offset_y = 8.05 가 바로 이 값 = 161px * 0.05m). 양수 행 번호로 바꿔서 해결
+left_start_y = LEFT_START_Y % map_height
+# [LIMO] 시작 행에 중심선이 없으면 가장 가까운 행 사용 (없으면 아래 while 문이 지도 밖으로 나가 오류)
+if not centerline[left_start_y].any():
+    _rows = np.where(centerline.any(axis=1))[0]
+    left_start_y = int(_rows[np.argmin(np.abs(_rows - left_start_y))])
+left_start_x = 0
+while (centerline_dist[left_start_y][left_start_x] == NON_EDGE): 
+	left_start_x += 1
+
+print(f"Starting position for left edge: {left_start_x} {left_start_y}")
+
+
+# In[179]:
+
+
+# Run DFS
+import sys
+sys.setrecursionlimit(20000)
+
+visited = {}
+centerline_points = []
+track_widths = []
+# DIRECTIONS = [(0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)]
+# If you want the other direction first
+DIRECTIONS = [(0, -1), (-1, 0),  (0, 1), (1, 0), (-1, 1), (-1, -1), (1, 1), (1, -1) ]
+
+starting_point = (left_start_x, left_start_y)
+
+def dfs(point):
+	if (point in visited): return
+	visited[point] = True
+	centerline_points.append(np.array(point))
+	track_widths.append(np.array([centerline_dist[point[1]][point[0]], centerline_dist[point[1]][point[0]]]))
+
+	for direction in DIRECTIONS:
+		if (centerline_dist[point[1] + direction[1]][point[0] + direction[0]] != NON_EDGE and (point[0] + direction[0], point[1] + direction[1]) not in visited):
+			dfs((point[0] + direction[0], point[1] + direction[1]))
+
+dfs(starting_point)
+
+# [LIMO] 중심선 점들이 끊김 없이 이어졌는지 확인 (크게 건너뛰면 경로 최적화에서 normals crossed 오류가 남)
+_jump = np.hypot(*np.diff(np.array(centerline_points), axis=0).T).max()
+print(f'중심선 점 {len(centerline_points)}개, 연속한 두 점 사이 최대 간격 {_jump:.1f}px')
+if _jump > 5:
+    raise Exception(f'중심선이 {_jump:.0f}px 건너뜁니다. 지도에 벽 틈이 많으니 천천히 다시 매핑하세요.')
+
+# [LIMO] 중심선 방향 고정: 항상 시계 방향(CW)으로 맞춘다. DFS 는 시작점 주변 픽셀 모양에 따라 방향이 바뀌는데,
+# pure_pursuit 들의 path_direction = -1 은 시계 방향 기준이라 방향이 바뀌면 로봇이 출발하자마자 반대로 돌려고 한다.
+_p = np.array(centerline_points, dtype=float)
+_area = 0.5 * np.sum(_p[:, 0] * np.roll(_p[:, 1], -1) - np.roll(_p[:, 0], -1) * _p[:, 1])
+if _area > 0:
+    centerline_points = centerline_points[:1] + centerline_points[:0:-1]
+    track_widths = track_widths[:1] + track_widths[:0:-1]
+    print('중심선 방향을 시계 방향으로 뒤집음')
+
+
+# In[180]:
+
+
+fig, (ax1,ax2,ax3, ax4) = plt.subplots(1, 4, figsize=(20,5))
+ax1.axis('off')
+ax2.axis('off')
+ax3.axis('off')
+ax4.axis('off')
+
+centerline_img = np.zeros(map_img.shape)
+for x,y in centerline_points[:len(centerline_points)//10]:
+	centerline_img[y][x] = 255
+ax1.imshow(centerline_img, cmap='Greys', vmax=1, origin='lower')
+ax1.set_title("First 10% points")
+
+centerline_img = np.zeros(map_img.shape)
+for x,y in centerline_points[:len(centerline_points)//4]:
+	centerline_img[y][x] = 255
+ax2.imshow(centerline_img, cmap='Greys', vmax=1, origin='lower')
+ax2.set_title("First 25% points")
+
+centerline_img = np.zeros(map_img.shape)
+for x,y in centerline_points[:int(len(centerline_points)/1.4)]:
+	centerline_img[y][x] = 255
+ax3.imshow(centerline_img, cmap='Greys', vmax=1, origin='lower')
+ax3.set_title("First 50% points")
+
+centerline_img = np.zeros(map_img.shape)
+for x,y in centerline_points:
+	centerline_img[y][x] = 1000
+ax4.imshow(centerline_img, cmap='Greys', vmax=1, origin='lower')
+ax4.set_title("All points")
+fig.tight_layout()
+
+
+# # Conversion
+# Convert into Pandas, and go from pixels to meters, and then shift by the origin.
+
+# In[181]:
+
+
+track_widths
+
+
+# In[182]:
+
+
+track_widths_np = np.array(track_widths)
+waypoints = np.array(centerline_points)
+print(f"Track widths shape: {track_widths_np.shape}, waypoints shape: {waypoints.shape}")
+
+
+# In[183]:
+
+
+# Merge track with waypoints
+data = np.concatenate((waypoints, track_widths_np), axis=1)
+data.shape
+
+
+# In[184]:
+
+
+# load map yaml
+with open(map_yaml_path, 'r') as yaml_stream:
+    try:
+        map_metadata = yaml.safe_load(yaml_stream)
+        map_resolution = map_metadata['resolution']
+        origin = map_metadata['origin']
+    except yaml.YAMLError as ex:
+        print(ex)
+
+# calculate map parameters
+orig_x = origin[0]
+orig_y = origin[1]
+# ??? Should be 0
+orig_s = np.sin(origin[2])
+orig_c = np.cos(origin[2])
+
+# get the distance transform
+transformed_data = data
+transformed_data *= map_resolution
+transformed_data += np.array([orig_x, orig_y, 0, 0])
+
+# Safety margin
+transformed_data -= np.array([0, 0, TRACK_WIDTH_MARGIN, TRACK_WIDTH_MARGIN])
+
+
+# In[185]:
+
+
+# Uncomment this if you get the following error: raise IOError("At least two spline normals are crossed, check input or increase smoothing factor!")
+transformed_data = transformed_data[::40]
+
+
+# In[186]:
+
+
+with open(f"inputs/tracks/{MAP_NAME}.csv", 'wb') as fh:
+    np.savetxt(fh, transformed_data, fmt='%0.4f', delimiter=',', header='x_m,y_m,w_tr_right_m,w_tr_left_m')
+
+
+# Next up, check out `sanity_check.ipynb` to make sure that the centerline generated lines up with the map.
+
+# 
