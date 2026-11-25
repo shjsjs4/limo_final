@@ -1,0 +1,72 @@
+# 실제 LIMO용 slam_toolbox 설정 (ROS 2 Humble, online async mapping)
+#
+# 기본값과 다른 점:
+#  - LIMO 바퀴 오도메트리는 회전할 때 많이 틀리므로, 스캔 매칭을 더 넓게 찾고 더 믿게 했습니다.
+#  - 스캔을 더 자주(0.2m 이동 또는 약 11도 회전마다) 지도에 넣어서 매칭 사이의 오차를 줄였습니다.
+#  - 라이다 최대 거리를 8m로 줄여 먼 곳의 튀는 점(유리, 창문)을 무시합니다.
+slam_toolbox:
+  ros__parameters:
+    # 플러그인
+    solver_plugin: solver_plugins::CeresSolver
+    ceres_linear_solver: SPARSE_NORMAL_CHOLESKY
+    ceres_preconditioner: SCHUR_JACOBI
+    ceres_trust_strategy: LEVENBERG_MARQUARDT
+    ceres_dogleg_type: TRADITIONAL_DOGLEG
+    ceres_loss_function: None
+
+    # ROS 설정
+    odom_frame: odom
+    map_frame: map
+    base_frame: base_link
+    scan_topic: /scan_fixed
+    use_sim_time: false          # 실제 로봇은 반드시 false
+    mode: mapping
+
+    debug_logging: false
+    throttle_scans: 1
+    transform_publish_period: 0.02
+    map_update_interval: 1.0
+    resolution: 0.05
+    min_laser_range: 0.15        # 차체에 맞는 점 무시
+    max_laser_range: 8.0
+    minimum_time_interval: 0.2
+    transform_timeout: 0.5
+    tf_buffer_duration: 30.0
+    stack_size_to_use: 40000000
+    enable_interactive_mode: false
+
+    # 일반
+    use_scan_matching: true
+    use_scan_barycenter: true
+    minimum_travel_distance: 0.2     # 기본 0.5
+    minimum_travel_heading: 0.2      # 기본 0.5 rad
+    scan_buffer_size: 10
+    scan_buffer_maximum_scan_distance: 10.0
+    link_match_minimum_response_fine: 0.1
+    link_scan_maximum_distance: 1.5
+    loop_search_maximum_distance: 3.0
+    do_loop_closing: true
+    loop_match_minimum_chain_size: 10
+    loop_match_maximum_variance_coarse: 3.0
+    loop_match_minimum_response_coarse: 0.35
+    loop_match_minimum_response_fine: 0.45
+
+    # 스캔 매칭 탐색 범위 (오도메트리가 틀려도 찾을 수 있게 넓힘)
+    correlation_search_space_dimension: 0.8    # 기본 0.5 m
+    correlation_search_space_resolution: 0.01
+    correlation_search_space_smear_deviation: 0.1
+
+    loop_search_space_dimension: 8.0
+    loop_search_space_resolution: 0.05
+    loop_search_space_smear_deviation: 0.03
+
+    # 오도메트리와 다른 결과에 주는 벌점 (낮을수록 스캔을 더 믿음)
+    distance_variance_penalty: 0.3   # 기본 0.5
+    angle_variance_penalty: 0.5      # 기본 1.0
+
+    fine_search_angle_offset: 0.00349
+    coarse_search_angle_offset: 0.524  # 기본 0.349 rad (20도) -> 30도
+    coarse_angle_resolution: 0.0349
+    minimum_angle_penalty: 0.9
+    minimum_distance_penalty: 0.5
+    use_response_expansion: true
