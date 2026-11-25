@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# LIMO 접속 도우미 (노트북에서 실행)
+#
+#   limo pro <IP>    LIMO PRO에 ROS 작업 창으로 접속 (IP와 기종은 기억됨)
+#   limo 1 <IP>      LIMO 1에 접속해 limo_humble 컨테이너 안으로 바로 들어감
+#   limo pro, limo 1 마지막으로 쓴 IP로 접속
+#   limo             마지막으로 쓴 기종과 IP로 접속
+#   limo ssh         ROS 설정 없이 LIMO 본체에 일반 접속 (git clone 등)
+#   limo ip          기억된 기종과 IP 보기
+#
+# 첫 창에서만 비밀번호를 묻고, 4시간 동안 새 창은 그 연결을 같이 씁니다.
+# LIMO 1은 컨테이너에 들어갈 때 sudo 비밀번호를 한 번 더 물을 수 있습니다.
+set -euo pipefail
+
+STATE="${LIMO_STATE:-$HOME/.config/limo/last}"
+KNOWN="$HOME/.ssh/known_hosts_limo"
+mkdir -p "$(dirname "$STATE")" "$HOME/.ssh"
+
+model=""; ip=""
+[ -f "$STATE" ] && read -r model ip < "$STATE" || true
+
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+action="${1:-}"
+case "$action" in
+    pro|1)
+        model="$action"
+        if [ -n "${2:-}" ]; then
+            ip="$2"
+            # 같은 IP를 다른 LIMO가 받았을 수 있으니 예전 키를 지웁니다.
+            ssh-keygen -f "$KNOWN" -R "$ip" >/dev/null 2>&1 || true
+        fi
+        ;;
+    ""|ssh) ;;
+    ip) echo "기종: ${model:-없음}  IP: ${ip:-없음}"; exit 0 ;;
+    -h|--help|help) usage ;;
+    *) echo "알 수 없는 명령: $action"; usage ;;
+esac
+
+if [ -z "$model" ] || [ -z "$ip" ]; then
+    echo "처음에는 기종과 IP를 알려 주세요. 예: limo pro 10.62.128.192"
+    echo "IP는 LIMO 화면에서 'hostname -I', 또는 핫스팟 연결 기기 목록에서 확인합니다."
+    exit 1
+fi
+echo "$model $ip" > "$STATE"
+
+if [ "$model" = "pro" ]; then user=wego; else user=agilex; fi
+
+opts=(-o ControlMaster=auto -o "ControlPath=$HOME/.ssh/cm-%r@%h:%p" -o ControlPersist=4h
+      -o "UserKnownHostsFile=$KNOWN" -o StrictHostKeyChecking=accept-new)
+
+# LIMO 안에서 실행할 명령: limo_final이 있으면 ROS 환경을 불러오고, 없으면 안내만 합니다.
+enter_env='f=$HOME/Documents/limo_final/tools/limo_env.bash; [ -f "$f" ] || f=$(ls /home/*/Documents/limo_final/tools/limo_env.bash 2>/dev/null | head -1); if [ -n "$f" ] && [ -f "$f" ]; then exec bash --rcfile "$f" -i; else echo "[limo] limo_final이 없습니다. limo ssh 로 접속해 ~/Documents 에 git clone 하세요."; exec bash -i; fi'
+
+if [ "$action" = "ssh" ]; then
+    remote='exec bash -l'
+elif [ "$model" = "pro" ]; then
+    remote="$enter_env"
+else
+    # LIMO 1: 컨테이너를 켜고 그 안에서 같은 환경을 불러옵니다.
+    quoted=$(printf '%q' "$enter_env")
+    remote="if ! sudo docker start limo_humble >/dev/null; then echo '[limo] limo_humble 컨테이너가 없습니다. 공지의 docker run 명령으로 먼저 만드세요.'; exec bash -l; fi; exec sudo docker exec -it limo_humble bash -c $quoted"
+fi
+
+if [ -n "${LIMO_DRY_RUN:-}" ]; then
+    printf '%s\n' "ssh -t ${opts[*]} $user@$ip" "$remote"
+    exit 0
+fi
+echo "[limo] $model ($user@$ip) 접속 중..."
+exec ssh -t "${opts[@]}" "$user@$ip" "$remote"
