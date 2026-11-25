@@ -30,6 +30,7 @@ setup(
                 'pure_pursuit_global = my_limo_planner.pure_pursuit_global:main',
                 'global_path_publisher = my_limo_planner.global_path_publisher:main',
                 'obstacle_dwa = my_limo_planner.obstacle_dwa:main',
+                'scan_fixer = my_limo_planner.scan_fixer:main',
         ],
     },
 )
