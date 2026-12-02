@@ -37,8 +37,11 @@ class GlobalPurePursuit(Node):
         self.map_frame = 'map'
         self.base_frame = 'base_link'
 
-        self.max_speed = 1.0            # 최고속도
-        self.min_speed = 0.3            # 곡률 감속 시 하한
+        # 최고속도/하한은 실행할 때 바꿀 수 있습니다:
+        #   ros2 run my_limo_planner pure_pursuit_global --ros-args -p max_speed:=0.4
+        self.max_speed = float(self.declare_parameter('max_speed', 1.0).value)   # 최고속도 (m/s)
+        self.min_speed = float(self.declare_parameter('min_speed', 0.3).value)   # 곡률 감속 시 하한 (m/s)
+        self.min_speed = min(self.min_speed, self.max_speed)
         self.max_lat_accel = 1.2        # 허용 횡가속도 (m/s^2): 곡률 k 에서 속도 = sqrt(a / k)
         self.brake_accel = 1.0          # 감속 계획용 감속도 (m/s^2)
         self.accel_step = 0.08          # 제어 주기(0.1s)당 최대 가속량 (m/s)
@@ -66,7 +69,7 @@ class GlobalPurePursuit(Node):
 
         self.cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)
         self.create_timer(0.1, self.control)
-        self.get_logger().info('Q1용 글로벌 패스 추종 노드 시작 (글로벌 패스 대기 중...)')
+        self.get_logger().info(f'Q1용 글로벌 패스 추종 노드 시작 (최고속도 {self.max_speed:.2f} m/s, 글로벌 패스 대기 중...)')
 
     # ------------------------------------------------------------------
     def global_callback(self, msg):
