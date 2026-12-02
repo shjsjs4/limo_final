@@ -1,0 +1,28 @@
+--- a/limo_base/src/limo_driver.cpp
++++ b/limo_base/src/limo_driver.cpp
+@@ -560,6 +560,25 @@
+             encoder_last_theta_ = encoder_present_theta_;
+             break;
+         }
++        case MODE_ACKERMANN: {
++            // Ackermann odometry (added for limo_final): bicycle model from the
++            // reported inner-wheel steering angle, same geometry as twistCmdCallback.
++            double central_angle = convertInnerAngleToCentral(steering_angle);
++            vx = linear_velocity;
++            vy = 0;
++            wz = vx * std::tan(central_angle) / wheelbase_;
++            encoder_present_theta_ = encoder_last_theta_ + wz * dt;
++
++            while(encoder_present_theta_ <= -3.141592){
++                encoder_present_theta_ += 6.283184;
++            }
++            while(encoder_present_theta_ >= 3.141592){
++                encoder_present_theta_ -= 6.283184;
++            }
++
++            encoder_last_theta_ = encoder_present_theta_;
++            break;
++        }
+         default:{
+             RCLCPP_WARN(this->get_logger(),"Invalid motion mode you should change limo to ackermann mode!");
+             return;
