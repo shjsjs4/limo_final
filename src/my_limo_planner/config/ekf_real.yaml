@@ -1,0 +1,50 @@
+# 실제 LIMO(Ackermann 모드)용 EKF 설정. bringup_real.launch.py가 사용합니다.
+#
+# 조교 설정(robot_localization/params/limo_ekf.yaml)과 다른 점:
+#   - 바퀴 오도메트리(/odom)에서는 전진 속도 vx와 옆 속도 vy(=0)만 씁니다.
+#     Ackermann 모드의 바퀴 회전량은 조향각으로 추정한 값이라 실제보다 1.5~2배 크게 나옵니다.
+#   - 회전은 IMU 자이로의 yaw 회전 속도만 씁니다.
+#   - IMU 가속도와 자세(roll/pitch/yaw)는 쓰지 않습니다. 가속도를 적분하면 가만히 있어도 위치가 밀립니다.
+#
+# *_config 순서: [x, y, z, roll, pitch, yaw,
+#                 vx, vy, vz, vroll, vpitch, vyaw,
+#                 ax, ay, az]
+ekf_filter_node_odom:
+  ros__parameters:
+    frequency: 30.0
+    sensor_timeout: 0.2
+    two_d_mode: true
+    transform_time_offset: 0.0
+    transform_timeout: 0.2
+    print_diagnostics: true
+    debug: false
+
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: odom
+    publish_tf: true
+
+    odom0: odom
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, false,
+                   false, false, false]
+    odom0_queue_size: 10
+    odom0_differential: false
+    odom0_relative: false
+
+    imu0: imu
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_differential: false
+    imu0_relative: false
+    imu0_queue_size: 10
+    imu0_remove_gravitational_acceleration: true
+
+    use_control: false
+    process_noise_covariance: [1e-3, 1e-3, 1e-3, 0.3, 0.3, 1e-3, 0.5, 0.5, 0.1, 0.3, 0.3, 1e-3, 0.3, 0.3, 0.3]
+    initial_estimate_covariance: [1e-9, 1e-9, 1e-9, 1.0, 1.0, 1e-9, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
