@@ -1,7 +1,9 @@
 # 실제 LIMO용 slam_toolbox 설정 (ROS 2 Humble, online async mapping)
 #
 # 기본값과 다른 점:
-#  - LIMO 바퀴 오도메트리는 회전할 때 많이 틀리므로, 스캔 매칭을 더 넓게 찾고 더 믿게 했습니다.
+#  - 스캔 매칭 탐색 범위와 오도메트리 벌점은 기본값입니다. bringup_real.launch.py의 EKF가 회전을 IMU에서
+#    가져오므로 오도메트리를 믿어도 됩니다. 예전처럼 스캔을 더 믿게 하면, 특징이 적은 방에서 스캔이
+#    엉뚱한 각도로 맞춰져 같은 물체가 여러 번 겹쳐 그려졌습니다.
 #  - 스캔을 더 자주(0.2m 이동 또는 약 11도 회전마다) 지도에 넣어서 매칭 사이의 오차를 줄였습니다.
 #  - 라이다 최대 거리를 8m로 줄여 먼 곳의 튀는 점(유리, 창문)을 무시합니다.
 slam_toolbox:
@@ -51,8 +53,8 @@ slam_toolbox:
     loop_match_minimum_response_coarse: 0.35
     loop_match_minimum_response_fine: 0.45
 
-    # 스캔 매칭 탐색 범위 (오도메트리가 틀려도 찾을 수 있게 넓힘)
-    correlation_search_space_dimension: 0.8    # 기본 0.5 m
+    # 스캔 매칭 탐색 범위 (기본값)
+    correlation_search_space_dimension: 0.5
     correlation_search_space_resolution: 0.01
     correlation_search_space_smear_deviation: 0.1
 
@@ -60,12 +62,12 @@ slam_toolbox:
     loop_search_space_resolution: 0.05
     loop_search_space_smear_deviation: 0.03
 
-    # 오도메트리와 다른 결과에 주는 벌점 (낮을수록 스캔을 더 믿음)
-    distance_variance_penalty: 0.3   # 기본 0.5
-    angle_variance_penalty: 0.5      # 기본 1.0
+    # 오도메트리와 다른 결과에 주는 벌점 (낮을수록 스캔을 더 믿음, 기본값)
+    distance_variance_penalty: 0.5
+    angle_variance_penalty: 1.0
 
     fine_search_angle_offset: 0.00349
-    coarse_search_angle_offset: 0.524  # 기본 0.349 rad (20도) -> 30도
+    coarse_search_angle_offset: 0.349  # 기본값 (20도)
     coarse_angle_resolution: 0.0349
     minimum_angle_penalty: 0.9
     minimum_distance_penalty: 0.5
