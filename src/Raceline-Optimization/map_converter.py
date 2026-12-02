@@ -30,7 +30,12 @@ import os
 # In[170]:
 
 
-MAP_NAME = "my_map"
+# 지도 이름: python3 map_converter.py <이름> 으로 바꿀 수 있습니다 (기본 my_map). 노트북에서 실행할 때 붙는 인자는 무시.
+import sys
+MAP_NAME = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else "my_map"
+# 중심선 점 간격(픽셀). python3 map_converter.py <이름> <간격>. 기본 40px(0.05m 지도에서 2m)는 시뮬레이션 트랙 기준.
+# 작은 트랙(가운데 장애물 둘레 연습 트랙 등)은 10 정도로 줄여야 점이 충분히 나옵니다.
+POINT_STEP = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 40
 
 TRACK_WIDTH_MARGIN = 0.15 # Extra Safety margin, in meters
 
@@ -184,6 +189,9 @@ dfs(starting_point)
 # [LIMO] 중심선 점들이 끊김 없이 이어졌는지 확인 (크게 건너뛰면 경로 최적화에서 normals crossed 오류가 남)
 _jump = np.hypot(*np.diff(np.array(centerline_points), axis=0).T).max()
 print(f'중심선 점 {len(centerline_points)}개, 연속한 두 점 사이 최대 간격 {_jump:.1f}px')
+if len(centerline_points) < 100:
+    raise Exception(f'중심선이 {len(centerline_points)}점뿐입니다. 지도가 닫힌 트랙(고리) 모양이 아닙니다. '
+                    '벽 없는 연습실이면 make_island_track.py 로 가운데 장애물 둘레 트랙을 먼저 만드세요.')
 if _jump > 5:
     raise Exception(f'중심선이 {_jump:.0f}px 건너뜁니다. 지도에 벽 틈이 많으니 천천히 다시 매핑하세요.')
 
@@ -289,7 +297,8 @@ transformed_data -= np.array([0, 0, TRACK_WIDTH_MARGIN, TRACK_WIDTH_MARGIN])
 
 
 # Uncomment this if you get the following error: raise IOError("At least two spline normals are crossed, check input or increase smoothing factor!")
-transformed_data = transformed_data[::40]
+transformed_data = transformed_data[::POINT_STEP]
+print(f'경로 입력 점 {len(transformed_data)}개 (간격 {POINT_STEP}px)')
 
 
 # In[186]:
