@@ -1,0 +1,62 @@
+# 실제 LIMO 위치 추정(AMCL)용 설정. localization_real.launch.py가 사용합니다.
+# 시뮬레이션용 my_nav2_params.yaml의 amcl, map_server 부분을 가져와 실제 로봇에 맞게 바꿨습니다.
+#
+# 시뮬레이션과 다른 점:
+#   - use_sim_time: False
+#   - alpha1~4: 실제 오도메트리는 Gazebo보다 부정확하므로 0.05 -> 0.1~0.2
+#     (회전은 EKF가 IMU에서 가져와 비교적 정확하므로 alpha1만 작게 둠)
+#   - 라이다 빔 180 -> 120, 입자 수 2000 -> 1500 (Jetson CPU 부담을 줄임)
+amcl:
+  ros__parameters:
+    use_sim_time: False
+    alpha1: 0.1           # 회전 -> 회전 오차 (IMU 회전이라 작게)
+    alpha2: 0.2           # 이동 -> 회전 오차
+    alpha3: 0.2           # 이동 -> 이동 오차
+    alpha4: 0.2           # 회전 -> 이동 오차
+    alpha5: 0.2
+    base_frame_id: "base_link"
+    beam_skip_distance: 0.5
+    beam_skip_error_threshold: 0.9
+    beam_skip_threshold: 0.3
+    do_beamskip: false
+    global_frame_id: "map"
+    lambda_short: 0.1
+    laser_likelihood_max_dist: 2.0
+    laser_max_range: 8.0  # slam_real.yaml의 max_laser_range와 같게
+    laser_min_range: 0.15 # 차체에 맞는 점 무시
+    laser_model_type: "likelihood_field"
+    max_beams: 120
+    max_particles: 1500
+    min_particles: 500
+    odom_frame_id: "odom"
+    pf_err: 0.05
+    pf_z: 0.99
+    recovery_alpha_fast: 0.0
+    recovery_alpha_slow: 0.0
+    resample_interval: 1
+    robot_model_type: "nav2_amcl::DifferentialMotionModel"   # Ackermann도 옆으로는 안 움직이므로 이 모델 사용
+    save_pose_rate: 0.5
+    sigma_hit: 0.1
+    tf_broadcast: true
+    transform_tolerance: 1.0
+    update_min_a: 0.05
+    update_min_d: 0.1
+    z_hit: 0.9
+    z_max: 0.05
+    z_rand: 0.1
+    z_short: 0.05
+    scan_topic: scan
+    # 초기 위치 자동 설정: 지도의 (0, 0, 0)은 매핑을 시작한 순간 로봇이 있던 자리와 방향입니다.
+    # 로봇을 매핑 시작 위치에 같은 방향으로 놓고 켜면 RViz에서 2D Pose Estimate를 찍지 않아도 됩니다.
+    # 다른 곳에서 켰다면 RViz의 2D Pose Estimate로 실제 위치와 방향을 찍어 주세요.
+    set_initial_pose: true
+    initial_pose:
+      x: 0.0
+      y: 0.0
+      z: 0.0
+      yaw: 0.0
+
+map_server:
+  ros__parameters:
+    use_sim_time: False
+    yaml_filename: ""     # localization_real.launch.py의 map 인자로 정해집니다
