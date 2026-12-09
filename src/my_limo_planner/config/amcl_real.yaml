@@ -3,22 +3,24 @@
 #
 # 시뮬레이션과 다른 점:
 #   - use_sim_time: False
-#   - alpha1~4: 실제 오도메트리는 Gazebo보다 부정확하므로 0.05 -> 0.1~0.2
-#     (회전은 EKF가 IMU에서 가져와 비교적 정확하므로 alpha1만 작게 둠)
+#   - alpha1~4: 0.05. 12-09 직진 시험에서 바퀴 거리 오차 1% (odom/ICP 0.99),
+#     두 바퀴 yaw 오차 0.2% (IMU)라 오도메트리를 더 믿게 함. 0.1~0.2일 때 주행할수록 오차가
+#     커졌는데, 입자가 넓게 퍼져 지도에 없는 장애물(박스)에 끌려간 것으로 추정.
+#   - 지도에 없는 장애물 대비: z_hit 0.9 -> 0.8, z_rand 0.1 -> 0.2, do_beamskip true
 #   - 라이다 빔 180 -> 120, 입자 수 2000 -> 1500 (Jetson CPU 부담을 줄임)
 amcl:
   ros__parameters:
     use_sim_time: False
-    alpha1: 0.1           # 회전 -> 회전 오차 (IMU 회전이라 작게)
-    alpha2: 0.2           # 이동 -> 회전 오차
-    alpha3: 0.2           # 이동 -> 이동 오차
-    alpha4: 0.2           # 회전 -> 이동 오차
-    alpha5: 0.2
+    alpha1: 0.05          # 회전 -> 회전 오차 (IMU 회전이라 작게)
+    alpha2: 0.05          # 이동 -> 회전 오차
+    alpha3: 0.05          # 이동 -> 이동 오차 (바퀴 거리 오차 약 1%)
+    alpha4: 0.05          # 회전 -> 이동 오차
+    alpha5: 0.1
     base_frame_id: "base_link"
     beam_skip_distance: 0.5
     beam_skip_error_threshold: 0.9
     beam_skip_threshold: 0.3
-    do_beamskip: false
+    do_beamskip: true     # 대부분 입자와 안 맞는 빔(지도에 없는 장애물)은 무시
     global_frame_id: "map"
     lambda_short: 0.1
     laser_likelihood_max_dist: 2.0
@@ -41,9 +43,9 @@ amcl:
     transform_tolerance: 1.0
     update_min_a: 0.05
     update_min_d: 0.1
-    z_hit: 0.9
+    z_hit: 0.8
     z_max: 0.05
-    z_rand: 0.1
+    z_rand: 0.2           # 지도에 없는 장애물이 많아서 올림
     z_short: 0.05
     scan_topic: scan
     # 초기 위치 자동 설정: 지도의 (0, 0, 0)은 매핑을 시작한 순간 로봇이 있던 자리와 방향입니다.
