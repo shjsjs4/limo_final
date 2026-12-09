@@ -3,7 +3,7 @@ import math
 import numpy as np
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
+from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import OccupancyGrid, Path
@@ -49,10 +49,13 @@ class SwitchingPurePursuit(Node):
         self.path_direction = -1        # 1 = CSV 순서대로, -1 = 반대 (obstacle_dwa.py 와 반드시 같은 값)
         self.map_frame = 'map'
         self.base_frame = 'base_link'
-        self.laser_x = 0.1236           # base_link -> laser_link 앞쪽 오프셋 (ackermann_with_sensor.xacro)
+        # base_link -> laser_link 앞쪽 오프셋. 실제 LIMO(limo_description URDF) 0.103, Gazebo(ackermann_with_sensor.xacro) 0.1236
+        self.laser_x = float(self.declare_parameter('laser_x', 0.103).value)
 
-        self.max_speed = 1.0            # 최고속도 (장애물 없는 랩 / 있는 랩 모두 1.0)
-        self.min_speed = 0.3            # 곡률 감속 시 하한
+        # 최고속도/하한은 실행할 때 바꿀 수 있습니다: --ros-args -p max_speed:=0.5
+        self.max_speed = float(self.declare_parameter('max_speed', 1.0).value)   # 최고속도 (m/s)
+        self.min_speed = float(self.declare_parameter('min_speed', 0.3).value)   # 곡률 감속 시 하한 (m/s)
+        self.min_speed = min(self.min_speed, self.max_speed)
         self.max_lat_accel = 1.2        # 허용 횡가속도 (m/s^2): 곡률 k 에서 속도 = sqrt(a / k)
         self.brake_accel = 1.0          # 감속 계획용 감속도 (m/s^2)
         self.accel_step = 0.08          # 제어 주기(0.1s)당 최대 가속량 (m/s)
@@ -67,7 +70,7 @@ class SwitchingPurePursuit(Node):
         # 긴급 제동: 로봇 앞 (front_x ~ front_x + 속도*brake_time + 0.1) x (+-half_width) 상자에 장애물이 있으면 정지
         self.front_x = 0.17
         self.half_width = 0.13
-        self.brake_time = 0.35
+        self.brake_time = 0.6           # 0.35 는 실차 1 m/s 에서 거의 닿고서야 멈춤 (12-09) -> 1 m/s 에서 앞 0.87 m 까지 봄
 
         self.local_timeout = 0.5        # 회피 중 이 시간 이상 /local_path 가 안 오면 정지
         self.no_path_timeout = 0.2      # '경로 없음' 이 이 시간 이상 계속되면 후진 복구
@@ -106,7 +109,9 @@ class SwitchingPurePursuit(Node):
         self.create_subscription(Path, '/global_path', self.global_callback, 10)
         self.create_subscription(Path, '/local_path', self.local_callback, 10)
         self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self.pose_callback, qos)
-        self.create_subscription(LaserScan, '/scan', self.scan_callback, 10)
+        # 실제 YDLidar 는 BEST_EFFORT 로 보내므로 센서용 QoS 로 받아야 한다 (기본 QoS(RELIABLE)로는 한 개도 안 옴).
+        # BEST_EFFORT 구독은 Gazebo 의 RELIABLE 라이다도 받을 수 있다.
+        self.create_subscription(LaserScan, '/scan', self.scan_callback, qos_profile_sensor_data)
         self.create_subscription(OccupancyGrid, '/map', self.map_callback, qos)
 
         self.cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)

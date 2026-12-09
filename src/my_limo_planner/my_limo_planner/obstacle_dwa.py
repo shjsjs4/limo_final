@@ -3,7 +3,7 @@ import math
 import numpy as np
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
+from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
 from nav_msgs.msg import Path
 from geometry_msgs.msg import PoseWithCovarianceStamped, PoseStamped
@@ -53,13 +53,18 @@ class ObstacleDWA(Node):
         self.path_direction = -1      # pure_pursuit.py 의 path_direction 과 반드시 같은 값
         self.map_frame = 'map'
         self.base_frame = 'base_link'
-        self.laser_x = 0.1236         # base_link -> laser_link 앞쪽 오프셋 (ackermann_with_sensor.xacro)
+        # base_link -> laser_link 앞쪽 오프셋. 실제 LIMO(limo_description URDF) 0.103, Gazebo(ackermann_with_sensor.xacro) 0.1236
+        self.laser_x = float(self.declare_parameter('laser_x', 0.103).value)
 
         self.horizon = 4.0            # 로컬 패스 길이 (m). 길수록 일찍 보고 완만하게 피함
         self.ds = 0.1                 # 경로 점 간격 (m)
-        self.offsets = np.round(np.arange(-1.0, 1.0001, 0.1), 2)   # 옆으로 이동량 D (m, 왼쪽 +)
-        self.ramp_lens = (0.8, 1.2, 1.6, 2.2)                      # 이동/복귀 구간 길이 (m)
-        self.hold_lens = (0.0, 0.6, 1.2, 1.8)                      # 이동한 채로 유지하는 길이 (m)
+        # 후보 경로 = 'P 만큼 직진 -> L 동안 옆으로 D 이동 -> H 유지 -> L 동안 복귀'
+        # P(늦게 비키기)가 있어야 멀리 있는 장애물 때문에 미리부터 크게 돌지 않는다.
+        self.offsets = np.round(np.arange(-0.8, 0.8001, 0.1), 2)   # 옆으로 이동량 D (m, 왼쪽 +)
+        # P 를 1.5 m 까지 두었더니 '가장 늦게 비키는' 후보만 골라서 벽/박스 바로 앞에서야 피함 (12-09 실차) -> 0.5 까지
+        self.pre_lens = (0.0, 0.25, 0.5)                           # 비키기 전 직진 길이 P (m)
+        self.ramp_lens = (0.6, 0.9, 1.3)                           # 이동/복귀 구간 길이 L (m)
+        self.hold_lens = (0.0, 0.4, 0.8)                           # 이동한 채로 유지하는 길이 H (m)
         self.min_valid_len = 1.5      # 끝까지 안전한 후보가 없을 때 허용하는 최소 안전 길이 (m)
 
         # 로봇 몸체를 원 3개(뒤/가운데/앞)로 근사 (LIMO 약 0.32 x 0.22 m)
@@ -69,11 +74,11 @@ class ObstacleDWA(Node):
         self.min_margin = 0.04        # safety_margin 으로 길이 없을 때(좁은 통로) 허용하는 최소 여유
         self.soft_clear = 0.30        # 여유 거리가 이보다 작으면 감점
         self.max_curvature = 1.7      # LIMO Ackermann 한계 tan(0.42)/0.24 = 1.86 보다 약간 작게
-        self.free_curvature = 0.8     # 이 곡률까지는 최고속도로 달릴 수 있다고 보고 감점 안 함
+        self.free_curvature = 1.2     # 이 곡률까지는 감점 안 함 (0.5 m/s 에서 횡가속도 0.3 m/s^2)
 
         # 점수(비용) 가중치
         self.w_offset = 1.0           # 레이싱 라인에서 벗어난 평균 거리
-        self.w_curv = 2.0             # free_curvature 를 넘는 곡률 (= 감속 필요)
+        self.w_curv = 1.0             # free_curvature 를 넘는 곡률 (= 감속 필요). 크면 완만하게 크게 돈다
         self.w_clear = 3.0            # soft_clear 보다 부족한 여유 거리
         self.w_switch = 0.3           # 이전에 고른 D 와의 차이 (좌/우 왔다갔다 방지)
 
@@ -91,7 +96,9 @@ class ObstacleDWA(Node):
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(Path, '/global_path', self.path_callback, 10)
         self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self.pose_callback, qos)
-        self.create_subscription(LaserScan, '/scan', self.scan_callback, 10)
+        # 실제 YDLidar 는 BEST_EFFORT 로 보내므로 센서용 QoS 로 받아야 한다 (기본 QoS(RELIABLE)로는 한 개도 안 옴).
+        # BEST_EFFORT 구독은 Gazebo 의 RELIABLE 라이다도 받을 수 있다.
+        self.create_subscription(LaserScan, '/scan', self.scan_callback, qos_profile_sensor_data)
 
         self.local_pub = self.create_publisher(Path, '/local_path', 10)
 
@@ -103,18 +110,22 @@ class ObstacleDWA(Node):
     def build_candidates(self):
         self.n_pts = int(round(self.horizon / self.ds)) + 1
         self.s_grid = np.arange(self.n_pts) * self.ds
-        # D=0 이면 hold 길이는 의미 없으므로 하나만 남김
-        self.cand_params = np.array([(D, L, H) for D in self.offsets
-                                     for L in self.ramp_lens for H in self.hold_lens
-                                     if D != 0.0 or H == 0.0])
+        # D=0 이면 직진/유지 길이는 의미 없으므로 하나만 남김
+        self.cand_params = np.array([(D, L, H, P) for D in self.offsets
+                                     for L in self.ramp_lens for H in self.hold_lens for P in self.pre_lens
+                                     if D != 0.0 or (H == 0.0 and P == 0.0)])
 
     def lateral_profiles(self, d0, v0):
-        # 각 후보의 옆 이동량 d(s) (K,N): ramp_in(d0->D) -> hold -> ramp_out(D->0)
+        # 각 후보의 옆 이동량 d(s) (K,N): pre(d0 유지) -> ramp_in(d0->D) -> hold -> ramp_out(D->0)
         s = self.s_grid[None, :]
-        D, L, H = (self.cand_params[:, i:i + 1] for i in range(3))
-        d_in = quintic(d0, v0, D, L, s)
-        d_out = quintic(D, 0.0, 0.0, L, s - L - H)
-        return np.where(s <= L + H, d_in, d_out)
+        D, L, H, P = (self.cand_params[:, i:i + 1] for i in range(4))
+        has_pre = P > 0.0
+        # 직진 구간: 지금 헤딩(v0)에서 시작해 옆 거리 d0 를 유지하는 방향으로 정렬
+        d_pre = quintic(d0, v0, d0, np.maximum(P, 1e-3), s)
+        # 직진 구간이 있으면 이동은 기울기 0 에서, 없으면 지금 헤딩에서 바로 시작
+        d_in = quintic(d0, np.where(has_pre, 0.0, v0), D, L, s - P)
+        d_out = quintic(D, 0.0, 0.0, L, s - P - L - H)
+        return np.where(s <= P, d_pre, np.where(s <= P + L + H, d_in, d_out))
 
     # ------------------------------------------------------------------
     def path_callback(self, msg):
@@ -290,14 +301,17 @@ class ObstacleDWA(Node):
         cost = (self.w_offset * np.abs(d).mean(axis=1)
                 + self.w_curv * np.maximum(max_curv - self.free_curvature, 0.0)
                 + self.w_clear * np.maximum(self.soft_clear - min_clear, 0.0)
-                + self.w_switch * np.abs(D - self.prev_offset)
+                # 좌/우가 바뀔 때만 감점. 크기 변화까지 감점하면 '지난번 D 유지'가 늘 싸서
+                # 장애물을 지나고도 레이싱 라인으로 늦게 돌아오고 0.1 m 옆에 붙어 버림 (12-09)
+                + self.w_switch * np.where(D * self.prev_offset < 0, np.abs(D - self.prev_offset), 0.0)
                 + 2.0 * (N - first_bad) * self.ds)          # 부분 경로는 짧을수록 감점
         cost[~cand] = np.inf
         k = int(np.argmin(cost))
         self.prev_offset = float(D[k])
         if abs(D[k]) > 1e-6:
             self.get_logger().info(
-                f'회피 경로: D={D[k]:+.1f}m ramp={self.cand_params[k, 1]:.1f}m hold={self.cand_params[k, 2]:.1f}m '
+                f'회피 경로: D={D[k]:+.1f}m pre={self.cand_params[k, 3]:.1f}m '
+                f'ramp={self.cand_params[k, 1]:.1f}m hold={self.cand_params[k, 2]:.1f}m '
                 f'max_k={max_curv[k]:.2f} clear={min_clear[k]:.2f} margin={margin:.2f}'
                 f'{"" if full.any() else " (부분)"}',
                 throttle_duration_sec=0.5)
