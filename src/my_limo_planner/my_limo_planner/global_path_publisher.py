@@ -7,21 +7,12 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
 import csv
 import os
 
-CSV_RELATIVE_PATH = os.path.join(
-    'src', 'Raceline-Optimization', 'outputs', 'my_map', 'traj_race_cl.csv')
+from my_limo_planner.workspace_files import newest_global_path
 
 
 def default_csv_path():
-    # 컴퓨터마다 워크스페이스 위치가 달라서, 이 파일 위치에서 위로 올라가며 CSV를 찾습니다.
-    directory = os.path.dirname(os.path.realpath(__file__))
-    while True:
-        candidate = os.path.join(directory, CSV_RELATIVE_PATH)
-        if os.path.isfile(candidate):
-            return candidate
-        parent = os.path.dirname(directory)
-        if parent == directory:
-            return os.path.join(os.getcwd(), CSV_RELATIVE_PATH)
-        directory = parent
+    # 파라미터를 안 주면 tools/make_global_path.sh 가 가장 최근에 만든 경로를 씁니다.
+    return newest_global_path()
 
 
 class GlobalPathPublisher(Node):
@@ -42,6 +33,7 @@ class GlobalPathPublisher(Node):
 
         self.declare_parameter('csv_path', default_csv_path())
         self.csv_file_path = self.get_parameter('csv_path').value
+        self.get_logger().info(f'글로벌 경로 파일: {self.csv_file_path}')
         
         self.path_msg = Path()
         self.path_msg.header.frame_id = 'map' 
@@ -53,12 +45,14 @@ class GlobalPathPublisher(Node):
     def load_csv(self):
         try:
             with open(self.csv_file_path, 'r') as f:
-                reader = csv.reader(f, delimiter=',') 
-                header = next(reader) 
-                
+                reader = csv.reader(f, delimiter=',')
                 for row in reader:
                     if not row or row[0].strip().startswith('#'):
                         continue
+                    try:
+                        float(row[0])
+                    except ValueError:
+                        continue    # 제목 줄 (traj_race_cl.csv 에는 없어서 예전처럼 첫 줄을 버리면 첫 점이 빠짐)
                         
                     pose = PoseStamped()
                     pose.header.frame_id = 'map'

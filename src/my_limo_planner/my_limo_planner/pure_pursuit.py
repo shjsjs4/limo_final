@@ -46,7 +46,8 @@ class SwitchingPurePursuit(Node):
         super().__init__('pure_pursuit')
 
         # ---------------- 파라미터 ----------------
-        self.path_direction = -1        # 1 = CSV 순서대로, -1 = 반대 (obstacle_dwa.py 와 반드시 같은 값)
+        # 1 = CSV 순서대로, -1 = 반대. drive.launch.py 의 direction 인자로 세 노드에 같은 값을 줌
+        self.path_direction = int(self.declare_parameter('path_direction', -1).value)
         self.map_frame = 'map'
         self.base_frame = 'base_link'
         # base_link -> laser_link 앞쪽 오프셋. 실제 LIMO(limo_description URDF) 0.103, Gazebo(ackermann_with_sensor.xacro) 0.1236

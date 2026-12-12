@@ -33,7 +33,8 @@ class GlobalPurePursuit(Node):
         super().__init__('pure_pursuit_global')
 
         # ---------------- 파라미터 (pure_pursuit.py 와 같은 값) ----------------
-        self.path_direction = -1        # 1 = CSV 순서대로, -1 = 반대 (pure_pursuit.py 와 반드시 같은 값)
+        # 1 = CSV 순서대로, -1 = 반대. drive.launch.py 의 direction 인자로 세 노드에 같은 값을 줌
+        self.path_direction = int(self.declare_parameter('path_direction', -1).value)
         self.map_frame = 'map'
         self.base_frame = 'base_link'
 
