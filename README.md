@@ -1,50 +1,100 @@
 # limo_final: 실제 LIMO PRO 주행
 
-실제 LIMO PRO(Ackermann 모드)로 지도를 만들고, 그 지도 위에서 위치를 추정한 뒤
+실제 LIMO PRO(Ackermann 모드)로 주어진 지도 위에서 위치를 추정하고,
 글로벌 경로(레이싱 라인)를 pure pursuit로 따라가며 DWA로 장애물을 피합니다.
 명령은 모두 **LIMO 안에서** 실행합니다. 저장소 위치는 `~/Documents/limo_final`입니다.
 
-LIMO가 Ackermann 모드에서 `/odom`을 보내지 않으면 먼저
-[tools/patches/README.md](tools/patches/README.md)의 드라이버 패치를 적용합니다.
+## 시험 날 체크리스트 (아무것도 없는 LIMO에서)
 
-## 실행 순서
+**준비물**: 인터넷 되는 와이파이, LIMO `wego` 계정 비밀번호(sudo용), 받은 지도 파일(`.yaml` + `.pgm` 또는 `.png`).
 
-각 창(터미널)마다 먼저 아래를 실행합니다.
+**규칙**: 터미널은 모두 **LIMO 화면에서** 열고 메뉴에서 **1번(Global Environment)**을 고릅니다.
+노트북 원격 창과 섞어 쓰면 `ROS_LOCALHOST_ONLY` 값(원격 0, LIMO 화면 1)이 달라져서 노드끼리 서로를 못 봅니다.
+그러면 2D Pose Estimate를 찍어도 위치를 못 잡고 RViz에 TF가 안 나옵니다(12-12에 겪음).
+
+### 1. 설치 (한 터미널에서 차례로, 5분 정도)
+
+```bash
+# ① 저장소 받기 (public이라 토큰 필요 없음)
+cd ~/Documents && git clone https://github.com/shjsjs4/limo_final.git && cd limo_final
+
+# ② 드라이버 패치: Ackermann 모드에서 /odom이 나오게 함. 이미 돼 있으면 알아서 넘어감 (1~2분)
+tools/patch_limo_base.sh
+
+# ③ 우리 패키지 빌드
+colcon build --packages-select my_limo_planner && source install/setup.bash
+
+# ④ 경로 최적화 도커 이미지 받기 (sudo 비밀번호 입력, 1~3분, 348 MB)
+sudo docker pull shjsjs4/limo_raceline:latest && sudo docker tag shjsjs4/limo_raceline:latest limo_raceline
+```
+
+④가 안 되면 저장소의 Dockerfile로 그 자리에서 만듭니다(약 4분 20초):
+`sudo docker build -t limo_raceline tools/raceline_docker`
+
+### 2. 지도 넣고 글로벌 경로 만들기
+
+```bash
+# ⑤ 받은 지도 두 파일을 maps/에 복사 (USB라면 예: /media/wego/<USB이름>/)
+cp <받은지도>.yaml <받은지도 이미지> ~/Documents/limo_final/maps/
+
+# ⑥ 경로 생성. 지도 이름 = .yaml을 뺀 파일 이름
+tools/make_global_path.sh <지도이름>
+```
+
+- 마지막에 `global path: ... N points, X m loop`가 나오면 성공입니다.
+- `At least two spline normals are crossed` 에러가 나오면 경로 입력 점 간격(기본 10px)을 **키워서** 다시 합니다:
+  `tools/make_global_path.sh <지도이름> 20`
+- `중심선이 고리 모양이 아닙니다` / `중심선이 N점뿐입니다`는 지도가 닫힌 트랙으로 인식되지 않는다는 뜻입니다.
+  간격 숫자와는 상관없습니다. 받은 지도 파일과 이름이 맞는지 확인합니다.
+- yaml 안의 이미지 이름이 파일 이름과 달라도, 이미지가 `.png`여도 됩니다.
+
+### 3. 주행 (터미널 3개)
+
+새 터미널마다 메뉴 1번을 고르고 이 줄을 먼저 실행합니다.
 
 ```bash
 source ~/Documents/limo_final/install/setup.bash
 ```
 
-| 순서 | 할 일 | 명령 |
+| 터미널 | 명령 | 확인할 것 |
 |---|---|---|
-| 1 | bringup (URDF, 드라이버, 라이다, EKF) | `ros2 launch my_limo_planner bringup_real.launch.py` |
-| 2 | 위치 추정 (map_server + AMCL, 지도 `maps/real_map2.yaml`) | `ros2 launch my_limo_planner localization_real.launch.py` |
-| 3 | RViz에서 **2D Pose Estimate**로 로봇 위치와 방향 찍기 | |
-| 4 | 글로벌 경로 발행 | `ros2 run my_limo_planner global_path_publisher --ros-args -p csv_path:=$HOME/Documents/limo_final/src/Raceline-Optimization/outputs/real_map2_ring/traj_race_cl.csv` |
-| 5a | 글로벌 경로만 따라가기 | `ros2 run my_limo_planner pure_pursuit_global --ros-args -p max_speed:=1.0` |
-| 5b | 장애물 회피하며 따라가기 (창 두 개) | `ros2 run my_limo_planner obstacle_dwa`<br>`ros2 run my_limo_planner pure_pursuit --ros-args -p max_speed:=1.0` |
+| A | `ros2 launch my_limo_planner bringup_real.launch.py` | |
+| B | `ros2 launch my_limo_planner localization_real.launch.py` | 출력된 `[localization] 지도:`가 받은 지도인지. RViz가 자동으로 뜨면 **2D Pose Estimate** 찍기 |
+| C | `ros2 launch my_limo_planner drive.launch.py` | 출력된 `[drive] 글로벌 경로:`가 받은 지도의 경로인지 |
 
-- 5a와 5b는 동시에 켜지 않습니다. 둘 다 `/cmd_vel`을 보냅니다.
-- 코드로 움직이려면 `/limo_status`의 `control_mode`가 1이어야 합니다. RC 리모컨은 끕니다.
-  ```bash
-  ros2 topic echo --once /limo_status --field control_mode
-  ```
-- 다른 지도로 위치 추정: `ros2 launch my_limo_planner localization_real.launch.py map:=/절대경로/지도.yaml`
+- RC 리모컨은 끄고 출발합니다. 코드로 안 움직이면 `control_mode`가 1인지 확인합니다:
+  `ros2 topic echo --once /limo_status --field control_mode`
+- 반대 방향으로 돌면: C를 Ctrl+C로 끄고 `ros2 launch my_limo_planner drive.launch.py direction:=1`
+- 속도: `... drive.launch.py max_speed:=0.8` (기본 1.0 m/s, 곡률 감속 하한 `min_speed` 기본 0.3)
+- 회피 없이 글로벌 경로만 따라가기: `... drive.launch.py avoid:=false`
+- 위치가 맞는지 점수로 확인: `python3 tools/scan_fit.py maps/<지도이름>.yaml` (벽 0.20 m 안 80% 이상이면 좋음)
 
-### RViz 설정
+## 명령이 알아서 고르는 파일
 
-- **Fixed Frame**: `map`
-- **Map** 표시: Durability Policy를 `Transient Local`로 둡니다. 안 그러면 지도가 안 보입니다.
-- **LaserScan** `/scan`: Reliability Policy를 `Best Effort`로 둡니다.
-- 회피 경로를 보려면 **Add → By topic → `/local_path` (Path)**를 추가합니다.
-- 노란 선이 지도 밖으로 뻗어 나가는 것은 TF 표시(map → odom → base_link 연결선)입니다.
-  로컬 경로가 아닙니다.
+| 명령 | 기본으로 쓰는 것 | 직접 정하려면 |
+|---|---|---|
+| `localization_real.launch.py` | `maps/`에서 가장 최근에 넣은(수정한) `.yaml` | `map:=/절대경로/지도.yaml` |
+| `drive.launch.py` | `tools/make_global_path.sh`가 가장 최근에 만든 `src/Raceline-Optimization/outputs/<지도>/traj_race_cl.csv` | `csv:=/절대경로/traj_race_cl.csv` |
 
-### LIMO IP 찾기
+둘 다 시작할 때 어떤 파일을 쓰는지 출력합니다. `drive.launch.py`는 `global_path_publisher`, `obstacle_dwa`, `pure_pursuit`
+(`avoid:=false`면 `pure_pursuit_global`)를 한 번에 켜고, `direction` 값을 모든 노드에 똑같이 넘깁니다.
 
-IP는 날마다 바뀔 수 있습니다. LIMO 화면의 터미널에서 `hostname -I`를 실행하면 맨 앞에 나오는
-IPv4 주소(예: `10.154.239.50`)가 LIMO IP입니다. `172.17.0.1`은 도커용 내부 주소라서 쓰지 않고,
-`2001:...`은 IPv6 주소입니다. 노트북에서 `ping <IP>`로 확인한 뒤 `limo pro <IP>`로 접속합니다.
+### RViz
+
+`localization_real.launch.py`를 LIMO 화면에서 켜면 RViz가 설정 파일 [rviz/exam.rviz](src/my_limo_planner/rviz/exam.rviz)로 함께 뜹니다.
+지도, 로봇 모델, 라이다(빨강), 글로벌 경로(초록), DWA 회피 경로(주황), AMCL 위치(파랑 화살표)가 미리 켜져 있습니다.
+노트북에서 ssh로 켜면 LIMO에 화면이 없어서 RViz를 띄우지 않습니다(`rviz:=true/false`로 바꿀 수 있음).
+노트북에서는 `rviz2 -d <저장소>/src/my_limo_planner/rviz/exam.rviz`로 같은 화면을 씁니다.
+
+직접 설정할 때 주의할 점:
+- **Map** 표시는 Durability Policy를 `Transient Local`로, **LaserScan** `/scan`은 Reliability Policy를 `Best Effort`로 둡니다.
+- TF 표시에서 지도 밖으로 뻗는 노란 선은 map → odom → base_link 연결선입니다. 로컬 경로가 아닙니다.
+
+### 노트북에서 원격으로 연습할 때
+
+LIMO IP는 날마다 바뀔 수 있습니다. LIMO 화면의 터미널에서 `hostname -I`를 실행하면 맨 앞의
+IPv4 주소(예: `10.154.239.50`)가 LIMO IP입니다. `172.17.0.1`은 도커용 내부 주소이고 `2001:...`은 IPv6입니다.
+노트북에서 `ping <IP>`로 확인한 뒤 `limo pro <IP>`로 접속합니다. 이때는 모든 창을 노트북에서 여세요.
 
 ## 장애물 탐지 거리
 
@@ -60,14 +110,17 @@ IPv4 주소(예: `10.154.239.50`)가 LIMO IP입니다. `172.17.0.1`은 도커용
 
 ## 진단 도구 (`tools/`)
 
-모두 LIMO 안에서 실행합니다. `odom_scale_test.py`만 로봇을 움직입니다.
+모두 LIMO 안에서, 저장소 폴더(`~/Documents/limo_final`)에서 실행합니다. `odom_scale_test.py`만 로봇을 움직입니다.
 
 | 파일 | 하는 일 | 사용법 |
 |---|---|---|
-| `scan_fit.py` | 지금 AMCL 위치에서 스캔이 지도 벽에 얼마나 맞는지 점수를 냅니다. `--search`는 지도 전체에서 가장 잘 맞는 위치를 찾아 줍니다(약 20초). AMCL이 길을 잃었을 때 2D Pose Estimate를 찍을 위치로 씁니다. | `python3 scan_fit.py ../maps/real_map2.yaml [--search]` |
-| `lap_yaw_check.py` | 몇 바퀴 도는 동안 EKF, IMU, 바퀴 오도메트리, AMCL이 각각 몇 도 돌았다고 하는지 기록합니다. 한 바퀴는 360°여야 합니다. | `python3 lap_yaw_check.py 180 > /tmp/lap.log` |
-| `odom_scale_test.py` | **로봇이 움직입니다.** 0.2 m/s로 3초 직진한 뒤, 오도메트리 거리를 라이다(정면 빔, 스캔 전체 ICP)와 비교합니다. 앞이 1.1 m 이상 비어 있어야 시작합니다. | `python3 odom_scale_test.py 0.2 3.0` |
-| `drift_log.py` | 주행하는 동안 5초마다 AMCL 위치, 오도메트리로만 계산한 위치, 근처에서 지도와 가장 잘 맞는 위치를 비교합니다. AMCL과 오도메트리 중 어느 쪽이 틀어지는지 봅니다. 2D Pose Estimate를 찍은 직후, 로봇이 서 있을 때 켭니다. | `python3 drift_log.py ../maps/real_map2.yaml 900 > ~/drift.log` |
+| `patch_limo_base.sh` | 드라이버(`~/wego_ws`의 limo_base)에 Ackermann 오도메트리 패치를 확인, 적용, 빌드합니다. 몇 번 실행해도 안전합니다. 패치가 안 맞는 드라이버면 아무것도 바꾸지 않습니다. 자세한 내용과 되돌리기: [tools/patches/README.md](tools/patches/README.md) | `tools/patch_limo_base.sh` |
+| `make_global_path.sh` | `maps/<지도>.yaml`로 도커(`limo_raceline`) 안에서 `map_converter.py` → `main_globaltraj_f110.py`를 돌려 글로벌 경로를 만듭니다. `--island`는 벽 없이 가운데 장애물 하나만 있는 연습실용입니다. | `tools/make_global_path.sh <지도> [간격] [--island]` |
+| `raceline_docker/Dockerfile` | 경로 최적화 패키지(scikit-image, quadprog, trajectory_planning_helpers, casadi)가 든 이미지. LIMO(arm64)용 빌드본이 Docker Hub `shjsjs4/limo_raceline`에 public으로 있습니다. | `sudo docker build -t limo_raceline tools/raceline_docker` |
+| `scan_fit.py` | 지금 AMCL 위치에서 스캔이 지도 벽에 얼마나 맞는지 점수를 냅니다. `--search`는 지도 전체에서 가장 잘 맞는 위치를 찾아 줍니다(약 20초). AMCL이 길을 잃었을 때 2D Pose Estimate를 찍을 위치로 씁니다. | `python3 tools/scan_fit.py maps/<지도>.yaml [--search]` |
+| `lap_yaw_check.py` | 몇 바퀴 도는 동안 EKF, IMU, 바퀴 오도메트리, AMCL이 각각 몇 도 돌았다고 하는지 기록합니다. 한 바퀴는 360°여야 합니다. | `python3 tools/lap_yaw_check.py 180 > /tmp/lap.log` |
+| `odom_scale_test.py` | **로봇이 움직입니다.** 0.2 m/s로 3초 직진한 뒤, 오도메트리 거리를 라이다(정면 빔, 스캔 전체 ICP)와 비교합니다. 앞이 1.1 m 이상 비어 있어야 시작합니다. | `python3 tools/odom_scale_test.py 0.2 3.0` |
+| `drift_log.py` | 주행하는 동안 5초마다 AMCL 위치, 오도메트리로만 계산한 위치, 근처에서 지도와 가장 잘 맞는 위치를 비교합니다. AMCL과 오도메트리 중 어느 쪽이 틀어지는지 봅니다. 2D Pose Estimate를 찍은 직후, 로봇이 서 있을 때 켭니다. | `python3 tools/drift_log.py maps/<지도>.yaml 900 > ~/drift.log` |
 
 `scan_fit.py` 점수는 벽 0.10 m / 0.20 m 안에 든 스캔 점의 비율입니다.
 지도에 없는 물건이 적으면 60% / 80% 이상이 정상입니다.
@@ -78,7 +131,7 @@ IPv4 주소(예: `10.154.239.50`)가 LIMO IP입니다. `172.17.0.1`은 도커용
 - 저장소를 LIMO의 `~/Documents/limo_final`에 받고, `limo_base` Ackermann 오도메트리 패치를 적용했습니다.
 - 위치 추정과 글로벌 경로 주행(`pure_pursuit_global`)이 동작하는 것을 확인했습니다.
 
-### DWA와 pure_pursuit 수정 (`db2d015`)
+### DWA와 pure_pursuit 수정 (`2348cf5`)
 | 문제 | 원인 | 수정 |
 |---|---|---|
 | 장애물을 전혀 못 봄 | YDLidar는 `/scan`을 BEST_EFFORT로 보내는데 노드가 기본(RELIABLE) QoS로 구독해서 한 개도 못 받음 | `qos_profile_sensor_data`로 구독 |
@@ -102,7 +155,7 @@ IPv4 주소(예: `10.154.239.50`)가 LIMO IP입니다. `172.17.0.1`은 도커용
 AMCL이 엉뚱한 곳에 끌려갑니다. 시험장은 벽만 있고 사람이 적으므로 연습실에 맞춰 AMCL을
 더 고치지는 않았습니다.
 
-AMCL 설정 변경 (`072bcda`, `config/amcl_real.yaml`):
+AMCL 설정 변경 (`ff17754`, `config/amcl_real.yaml`):
 - `alpha1~4` 0.1~0.2 → 0.05: 오도메트리를 더 믿습니다.
 - `z_hit` 0.9 → 0.8, `z_rand` 0.1 → 0.2, `do_beamskip: true`: 지도에 없는 장애물에 덜 끌려갑니다.
 
@@ -113,13 +166,32 @@ AMCL 설정 변경 (`072bcda`, `config/amcl_real.yaml`):
   - D가 0.3~0.4 m인데 크게 돌면: AMCL 오차입니다. 2D Pose Estimate를 다시 찍습니다.
   - D가 0.6~0.8 m면: `obstacle_dwa.py`의 `soft_clear`(0.30)나 `w_clear`(3.0)를 줄이거나
     `w_offset`(1.0)을 키워서 더 가깝게 지나가게 합니다.
-- **시험 날 순서**: 트랙을 새로 매핑 → 글로벌 경로 생성 → 위치 추정 → 주행.
+- **시험 날 순서**: (12-12에 바뀜) 매핑은 하지 않고 지도 파일을 받습니다. 맨 위 체크리스트를 따릅니다.
 
 ## 작업 기록: 2026-12-12 (같은 LIMO, IP 10.154.239.50)
 
-- 장애물 탐지 거리와 DWA 회피 경로 길이를 4.0 m → **2.5 m**로 줄였습니다(`36c41b1`). 긴급 정지는 그대로입니다.
+- 장애물 탐지 거리와 DWA 회피 경로 길이를 4.0 m → **2.5 m**로 줄였습니다(`003b0ee`). 긴급 정지는 그대로입니다.
   - 시뮬레이션(박스 폭 0.3 / 0.6 m, 속도 0.6 / 1.0 m/s): 피하기 시작하는 위치는 박스 앞 1.0~1.2 m,
     경로 복귀는 박스 뒤 1.2~1.7 m, 몸체와 박스 최소 거리는 0.09~0.10 m로 4 m일 때와 거의 같았습니다.
   - 회피 경로가 2.5 m로 짧아져도 항상 "앞이 막혔다"고 보고 감속하지 않도록, 짧은 경로 감속 기준을
     `show_dist - 0.5`(2.0 m)로 바꿨습니다.
 - 실제 주행에서 괜찮은 것을 확인했습니다.
+
+### 시험 날 준비 (아무것도 없는 LIMO에서 할 수 있게)
+시험 날에는 매핑 없이 지도 `.yaml`과 이미지를 받고, LIMO에는 우리 것이 하나도 없으며 노트북 원격 접속도 안 됩니다.
+그래서 public GitHub와 public Docker Hub에서 받기만 하면 되게 만들었습니다.
+
+- **저장소 public 전환**: 공개 전에 파일과 커밋 기록 전체를 검사했습니다. 비밀번호, 토큰, 키는 없었습니다.
+  커밋 작성자 이메일만 GitHub 익명 주소(`...@users.noreply.github.com`)로 바꿨고, 이 때문에 커밋 번호가 모두 바뀌었습니다.
+- **경로 최적화 도커** (`419986f`): LIMO에는 scikit-image, quadprog, trajectory_planning_helpers, casadi가 없습니다.
+  `tools/raceline_docker/Dockerfile`에 넣었습니다. 버전은 노트북 컨테이너를 따랐습니다. 단, 그 컨테이너에 손으로 고쳐져 있던
+  `np.squeeze` 한 줄과 matplotlib 3.5(3.6 이상은 `result_plots.py`가 깨짐)는 따로 맞췄습니다.
+  - LIMO에서 빌드 4분 20초. LIMO에서 만든 경로가 기존 경로와 완전히 같았습니다(63점, 12.265 m, 차이 0).
+  - Docker Hub `shjsjs4/limo_raceline:latest`(arm64, 348 MB)에 public으로 올렸고, 로그아웃 후 로그인 없이 pull해서 경로 생성까지 확인했습니다.
+- **명령 줄이기**: `tools/patch_limo_base.sh`(패치 확인, 적용, 빌드를 한 번에), `drive.launch.py`(주행 노드 세 개를 한 번에),
+  가장 최근 지도와 경로 자동 선택, RViz 설정 파일 자동 실행을 추가했습니다.
+- **주행 방향 파라미터**: `path_direction`이 세 노드에 `-1`로 고정돼 있던 것을 파라미터로 바꿨습니다(`drive.launch.py direction:=`).
+- **버그 수정**: `global_path_publisher`가 CSV 첫 줄을 제목 줄로 보고 버려서 첫 점이 빠졌습니다(63점 중 62점만 사용). 이제 숫자가 아닌 줄만 건너뜁니다.
+- LIMO 화면에서 bringup → localization → 2D Pose Estimate → `drive.launch.py`로 주행되는 것을 확인했습니다.
+- **아직 안 해 본 것**: 빈 폴더에 새로 clone해서 체크리스트를 처음부터 따라 하는 리허설.
+  `patch_limo_base.sh`는 패치 안 된 원본 드라이버 파일의 복사본으로만 시험했습니다.
