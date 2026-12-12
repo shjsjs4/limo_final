@@ -56,7 +56,7 @@ class ObstacleDWA(Node):
         # base_link -> laser_link 앞쪽 오프셋. 실제 LIMO(limo_description URDF) 0.103, Gazebo(ackermann_with_sensor.xacro) 0.1236
         self.laser_x = float(self.declare_parameter('laser_x', 0.103).value)
 
-        self.horizon = 4.0            # 로컬 패스 길이 (m). 길수록 일찍 보고 완만하게 피함
+        self.horizon = 2.5            # 로컬 패스 길이 (m). pure_pursuit.py 의 show_dist 와 같게 (12-12: 4.0 -> 2.5)
         self.ds = 0.1                 # 경로 점 간격 (m)
         # 후보 경로 = 'P 만큼 직진 -> L 동안 옆으로 D 이동 -> H 유지 -> L 동안 복귀'
         # P(늦게 비키기)가 있어야 멀리 있는 장애물 때문에 미리부터 크게 돌지 않는다.

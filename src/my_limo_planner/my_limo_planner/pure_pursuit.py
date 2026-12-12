@@ -95,7 +95,7 @@ class SwitchingPurePursuit(Node):
         # 로그용 모드: 'LOCAL' = 글로벌 패스가 장애물에 막혀 회피 경로 주행 중, 'GLOBAL' = 레이싱 라인 주행 중
         # (장애물이 없으면 /local_path 가 레이싱 라인과 같으므로, 주행 자체는 모드와 상관없이 /local_path 를 따라감)
         self.mode = 'GLOBAL'
-        self.show_dist = 4.0            # 앞쪽 이 거리(m)까지의 글로벌 패스가 막혔는지 확인
+        self.show_dist = 2.5            # 앞쪽 이 거리(m)까지의 글로벌 패스가 막혔는지 확인 (obstacle_dwa 의 horizon 과 같게)
         self.block_margin = 0.25        # 글로벌 패스에서 이 거리 안에 '지도에 없는' 라이다 점이 있으면 막힘
         self.avoid_dev = 0.15           # 막힘이 풀려도 로컬 패스가 이 거리 이상 벗어나 있으면 아직 회피 중
         self.recovery_until = 0.0
@@ -254,7 +254,7 @@ class SwitchingPurePursuit(Node):
             vk = np.sqrt(self.max_lat_accel / np.maximum(k, 1e-3))
             v = min(v, float(np.min(np.sqrt(vk ** 2 + 2.0 * self.brake_accel * dist[1:-1]))))
         # 경로 끝에서 멈출 수 있는 속도 (로컬 패스가 짧다 = 앞이 막혀 있다)
-        if dist[-1] < 3.5:
+        if dist[-1] < self.show_dist - 0.5:
             v = min(v, math.sqrt(2.0 * self.brake_accel * max(dist[-1] - 0.3, 0.0)))
         return max(min(v, self.max_speed), 0.0)
 
