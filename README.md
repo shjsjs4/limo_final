@@ -34,7 +34,7 @@ sudo docker pull shjsjs4/limo_raceline:latest && sudo docker tag shjsjs4/limo_ra
 ### 2. 지도 넣고 글로벌 경로 만들기
 
 ```bash
-# ⑤ 받은 지도 두 파일을 maps/에 복사 (USB라면 예: /media/wego/<USB이름>/)
+# ⑤ 받은 지도 두 파일을 maps/에 복사 (USB라면 예: /media/wego/<USB이름>/) drag and drop도 가능
 cp <받은지도>.yaml <받은지도 이미지> ~/Documents/limo_final/maps/
 
 # ⑥ 경로 생성. 지도 이름 = .yaml을 뺀 파일 이름
