@@ -42,8 +42,13 @@ tools/make_global_path.sh <지도이름>
 ```
 
 - 마지막에 `global path: ... N points, X m loop`가 나오면 성공입니다.
-- `At least two spline normals are crossed` 에러가 나오면 경로 입력 점 간격(기본 10px)을 **키워서** 다시 합니다:
-  `tools/make_global_path.sh <지도이름> 20`
+- 경로 입력 점 간격은 0.5 → 1 → 1.5 → 2 → 3 m 순서로 알아서 시도합니다(지도 해상도로 픽셀 수를 계산).
+  트랙이 크면 촘촘한 간격에서 `spline normals are crossed`로 실패하기 때문입니다.
+  0.05 m/px 지도에서 12 m 연습실 링은 0.5 m(10px), 44 m 시뮬레이션 트랙은 1 m(20px)에서 성공했습니다.
+  지도 해상도 0.025 / 0.05 / 0.1 m/px 모두 시험해서 거의 같은 경로가 나왔습니다(서로 0.4 m 이내).
+  간격을 픽셀로 직접 정하려면 숫자를 붙입니다: `tools/make_global_path.sh <지도이름> 40`
+- 끝에 가장 급한 커브의 회전반경이 나옵니다. LIMO 최소 회전반경(0.54 m)보다 작으면 경고가 나옵니다.
+  그 커브에서는 경로를 그대로 못 따라가니 속도를 낮추고(`max_speed:=`) 벽을 잘 봅니다.
 - `중심선이 고리 모양이 아닙니다` / `중심선이 N점뿐입니다`는 지도가 닫힌 트랙으로 인식되지 않는다는 뜻입니다.
   간격 숫자와는 상관없습니다. 받은 지도 파일과 이름이 맞는지 확인합니다.
 - yaml 안의 이미지 이름이 파일 이름과 달라도, 이미지가 `.png`여도 됩니다.
@@ -115,7 +120,7 @@ IPv4 주소(예: `10.154.239.50`)가 LIMO IP입니다. `172.17.0.1`은 도커용
 | 파일 | 하는 일 | 사용법 |
 |---|---|---|
 | `patch_limo_base.sh` | 드라이버(`~/wego_ws`의 limo_base)에 Ackermann 오도메트리 패치를 확인, 적용, 빌드합니다. 몇 번 실행해도 안전합니다. 패치가 안 맞는 드라이버면 아무것도 바꾸지 않습니다. 자세한 내용과 되돌리기: [tools/patches/README.md](tools/patches/README.md) | `tools/patch_limo_base.sh` |
-| `make_global_path.sh` | `maps/<지도>.yaml`로 도커(`limo_raceline`) 안에서 `map_converter.py` → `main_globaltraj_f110.py`를 돌려 글로벌 경로를 만듭니다. `--island`는 벽 없이 가운데 장애물 하나만 있는 연습실용입니다. | `tools/make_global_path.sh <지도> [간격] [--island]` |
+| `make_global_path.sh` | `maps/<지도>.yaml`로 도커(`limo_raceline`) 안에서 `map_converter.py` → `main_globaltraj_f110.py`를 돌려 글로벌 경로를 만듭니다. 간격을 안 주면 되는 간격을 알아서 찾습니다. `--island`는 벽 없이 가운데 장애물 하나만 있는 연습실용입니다. | `tools/make_global_path.sh <지도> [간격] [--island]` |
 | `raceline_docker/Dockerfile` | 경로 최적화 패키지(scikit-image, quadprog, trajectory_planning_helpers, casadi)가 든 이미지. LIMO(arm64)용 빌드본이 Docker Hub `shjsjs4/limo_raceline`에 public으로 있습니다. | `sudo docker build -t limo_raceline tools/raceline_docker` |
 | `scan_fit.py` | 지금 AMCL 위치에서 스캔이 지도 벽에 얼마나 맞는지 점수를 냅니다. `--search`는 지도 전체에서 가장 잘 맞는 위치를 찾아 줍니다(약 20초). AMCL이 길을 잃었을 때 2D Pose Estimate를 찍을 위치로 씁니다. | `python3 tools/scan_fit.py maps/<지도>.yaml [--search]` |
 | `lap_yaw_check.py` | 몇 바퀴 도는 동안 EKF, IMU, 바퀴 오도메트리, AMCL이 각각 몇 도 돌았다고 하는지 기록합니다. 한 바퀴는 360°여야 합니다. | `python3 tools/lap_yaw_check.py 180 > /tmp/lap.log` |
