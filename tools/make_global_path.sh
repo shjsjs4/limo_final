@@ -104,6 +104,10 @@ for STEP in $STEP_LIST; do
 done
 if [ $ok = 0 ]; then
     echo "== failed to make the global path (see the error above)" >&2
+    if [ $ISLAND = 0 ]; then
+        echo "== 트랙 벽 없이 가운데 장애물 하나만 있는 지도(연습실)라면 --island 를 붙이세요:" >&2
+        echo "     tools/make_global_path.sh $MAP --island" >&2
+    fi
     exit 1
 fi
 # Mark this map as the newest one, so localization_real.launch.py (which uses the newest maps/*.yaml)
