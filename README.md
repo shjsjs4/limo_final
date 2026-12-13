@@ -68,14 +68,22 @@ source ~/Documents/limo_final/install/setup.bash
 |---|---|---|
 | A | `ros2 launch my_limo_planner bringup_real.launch.py` | |
 | B | `ros2 launch my_limo_planner localization_real.launch.py` | 출력된 `[localization] 지도:`가 받은 지도인지. RViz가 자동으로 뜨면 **2D Pose Estimate** 찍기 |
+| C | `cd ~/Documents/limo_final && python3 tools/scan_fit.py maps/<지도이름>.yaml --fix` | **위치 보정.** `SENT`가 나오고, RViz에서 빨간 라이다 점이 벽에 겹치는지 |
 | C | `ros2 launch my_limo_planner drive.launch.py` | 출력된 `[drive] 글로벌 경로:`가 받은 지도의 경로인지 |
+
+**위치 보정(`--fix`)은 꼭 합니다.** 2D Pose Estimate를 손으로 찍으면 0.3~1.7 m씩 어긋납니다(12-13 리허설).
+통로가 1 m 남짓이라 이만큼 틀리면 차가 벽으로 가서 긴급 정지와 후진만 반복합니다.
+- 2D Pose Estimate는 대충(0.5 m, 20° 안쪽) 찍고, **LIMO에서 1 m 이상 떨어진 다음** 실행합니다. 사람 다리가 스캔에 찍히면 점수가 떨어집니다.
+- 찍은 위치 근처(0.6 m / 25°, 안 되면 1.5 m / 45°)에서 스캔이 지도 벽에 가장 잘 맞는 위치를 찾아, **0.10 m 안 80% 이상**일 때만 AMCL에 보냅니다(2초 안쪽). 로봇은 움직이지 않습니다.
+- `NOT SENT`가 나오면 2D Pose Estimate를 실제 위치에 더 가깝게 다시 찍고 다시 실행합니다.
+- 근처에서만 찾는 이유: 대칭인 트랙은 반대편(거울) 위치도 비슷하게 맞기 때문입니다.
 
 - RC 리모컨은 끄고 출발합니다. 코드로 안 움직이면 `control_mode`가 1인지 확인합니다:
   `ros2 topic echo --once /limo_status --field control_mode`
 - 반대 방향으로 돌면: C를 Ctrl+C로 끄고 `ros2 launch my_limo_planner drive.launch.py direction:=1`
 - 속도: `... drive.launch.py max_speed:=0.8` (기본 1.0 m/s, 곡률 감속 하한 `min_speed` 기본 0.3)
 - 회피 없이 글로벌 경로만 따라가기: `... drive.launch.py avoid:=false`
-- 위치가 맞는지 점수로 확인: `python3 tools/scan_fit.py maps/<지도이름>.yaml` (벽 0.20 m 안 80% 이상이면 좋음)
+- 위치가 맞는지 점수만 보기: `python3 tools/scan_fit.py maps/<지도이름>.yaml` (벽 0.10 m 안 60%, 0.20 m 안 80% 이상이면 좋음)
 
 ## 명령이 알아서 고르는 파일
 
@@ -125,7 +133,7 @@ IPv4 주소(예: `10.154.239.50`)가 LIMO IP입니다. `172.17.0.1`은 도커용
 | `patch_limo_base.sh` | 드라이버(`~/wego_ws`의 limo_base)에 Ackermann 오도메트리 패치를 확인, 적용, 빌드합니다. 몇 번 실행해도 안전합니다. 패치가 안 맞는 드라이버면 아무것도 바꾸지 않습니다. 자세한 내용과 되돌리기: [tools/patches/README.md](tools/patches/README.md) | `tools/patch_limo_base.sh` |
 | `make_global_path.sh` | `maps/<지도>.yaml`로 도커(`limo_raceline`) 안에서 `map_converter.py` → `main_globaltraj_f110.py`를 돌려 글로벌 경로를 만듭니다. 간격을 안 주면 되는 간격을 알아서 찾습니다. `--island`는 벽 없이 가운데 장애물 하나만 있는 연습실용입니다. | `tools/make_global_path.sh <지도> [간격] [--island]` |
 | `raceline_docker/Dockerfile` | 경로 최적화 패키지(scikit-image, quadprog, trajectory_planning_helpers, casadi)가 든 이미지. LIMO(arm64)용 빌드본이 Docker Hub `shjsjs4/limo_raceline`에 public으로 있습니다. | `sudo docker build -t limo_raceline tools/raceline_docker` |
-| `scan_fit.py` | 지금 AMCL 위치에서 스캔이 지도 벽에 얼마나 맞는지 점수를 냅니다. `--search`는 지도 전체에서 가장 잘 맞는 위치를 찾아 줍니다(약 20초). AMCL이 길을 잃었을 때 2D Pose Estimate를 찍을 위치로 씁니다. | `python3 tools/scan_fit.py maps/<지도>.yaml [--search]` |
+| `scan_fit.py` | 지금 AMCL 위치에서 스캔이 지도 벽에 얼마나 맞는지 점수를 냅니다. `--fix`는 찍은 2D Pose 근처에서 가장 잘 맞는 위치를 찾아 80% 이상이면 AMCL에 보냅니다. `--search`는 지도 전체에서 찾아 후보만 보여 줍니다(약 20초, 대칭 트랙에선 거울 위치 주의). | `python3 tools/scan_fit.py maps/<지도>.yaml [--fix] [--search]` |
 | `lap_yaw_check.py` | 몇 바퀴 도는 동안 EKF, IMU, 바퀴 오도메트리, AMCL이 각각 몇 도 돌았다고 하는지 기록합니다. 한 바퀴는 360°여야 합니다. | `python3 tools/lap_yaw_check.py 180 > /tmp/lap.log` |
 | `odom_scale_test.py` | **로봇이 움직입니다.** 0.2 m/s로 3초 직진한 뒤, 오도메트리 거리를 라이다(정면 빔, 스캔 전체 ICP)와 비교합니다. 앞이 1.1 m 이상 비어 있어야 시작합니다. | `python3 tools/odom_scale_test.py 0.2 3.0` |
 | `drift_log.py` | 주행하는 동안 5초마다 AMCL 위치, 오도메트리로만 계산한 위치, 근처에서 지도와 가장 잘 맞는 위치를 비교합니다. AMCL과 오도메트리 중 어느 쪽이 틀어지는지 봅니다. 2D Pose Estimate를 찍은 직후, 로봇이 서 있을 때 켭니다. | `python3 tools/drift_log.py maps/<지도>.yaml 900 > ~/drift.log` |
@@ -203,3 +211,17 @@ AMCL 설정 변경 (`ff17754`, `config/amcl_real.yaml`):
 - LIMO 화면에서 bringup → localization → 2D Pose Estimate → `drive.launch.py`로 주행되는 것을 확인했습니다.
 - **아직 안 해 본 것**: 빈 폴더에 새로 clone해서 체크리스트를 처음부터 따라 하는 리허설.
   `patch_limo_base.sh`는 패치 안 된 원본 드라이버 파일의 복사본으로만 시험했습니다.
+
+## 작업 기록: 2026-12-13 리허설 (다른 LIMO PRO, IP 10.154.239.62)
+
+빈 LIMO처럼 새로 clone해서 체크리스트대로 해 봤습니다. 설치, 패치, 경로 생성은 그대로 됐고, 주행에서 문제가 나왔습니다.
+
+- **경로를 못 따라감 → 원인은 위치.** 손으로 찍은 2D Pose가 0.3~1.7 m, 10~20° 어긋났고, AMCL이 그 틀린 위치를 확신했습니다.
+  리모는 경로가 0.7~1 m 옆에 있다고 보고 핸들을 끝까지 꺾다가 벽 앞에서 긴급 정지와 후진을 반복했습니다.
+  scan_fit으로 근처 최적 위치를 찾아 `/initialpose`로 넣자 점수가 18~42% → 80~90%가 됐습니다. 이걸 `scan_fit.py --fix`로 만들었습니다.
+- **노트북 RViz에 라이다 점이 안 보였음**: 직접 만든 RViz의 LaserScan이 Reliable이라 `/scan`(Best Effort)을 못 받았습니다. `exam.rviz`를 쓰면 됩니다.
+  노트북 RViz는 `ROS_DOMAIN_ID=14`도 맞춰야 합니다. 노트북에선 로봇 모델 파일(`/home/wego/...`)을 못 열어 에러가 나지만 무시해도 됩니다.
+- **Wi-Fi 끊김**: 끊기면 ssh에서 켠 launch가 같이 죽거나, `ROS_LOCALHOST_ONLY=0`이라 LIMO 안의 nav2 bond가 끊겨
+  AMCL이 비활성으로 멈췄습니다(map 좌표계 없음, 스캔 'queue is full'로 버림). 시험 날처럼 LIMO 화면(=1)에서 켜면 생기지 않습니다.
+- **이 기체는 회전이 명령의 20~40%만 나왔습니다**(IMU 기준, 0.5 m/s). 끝까지 꺾어도 실제 반경 약 2 m(사양 0.54 m).
+  조향이 덜 꺾이는지(뻣뻣함) IMU가 작게 재는지는 아직 못 가렸습니다. 기체마다 다를 수 있으니 받은 기체가 크게 못 돌면 `max_speed`를 낮춥니다.
