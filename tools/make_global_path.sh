@@ -106,6 +106,9 @@ if [ $ok = 0 ]; then
     echo "== failed to make the global path (see the error above)" >&2
     exit 1
 fi
+# Mark this map as the newest one, so localization_real.launch.py (which uses the newest maps/*.yaml)
+# loads the same map this path was made from, even if other map files in maps/ look newer.
+touch "$YAML" "$IMG_PATH"
 python3 - "$CSV" <<'EOF'
 import sys
 import numpy as np
