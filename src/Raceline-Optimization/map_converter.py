@@ -206,6 +206,17 @@ def dfs(point):
 
 dfs(starting_point)
 
+# [LIMO] DFS 가 고리를 한 바퀴 다 돈 뒤, 갈림길에 남은 몇 픽셀을 끝에 붙이는 경우가 있다(12-14, 기말 예제 지도:
+# 900점 고리 + 1점). 앞부분이 닫힌 고리(끝이 시작점 3px 안)이고 전체의 95% 이상이면 남은 점만 버린다.
+_P = np.array(centerline_points)
+_gaps = np.where(np.hypot(*np.diff(_P, axis=0).T) > 3)[0]
+if len(_gaps):
+    _end = _gaps[0] + 1
+    if np.hypot(*(_P[_end - 1] - _P[0])) <= 3 and _end >= 0.95 * len(_P):
+        print(f'중심선 고리 {_end}점 뒤에 붙은 갈림길 점 {len(_P) - _end}개 버림')
+        centerline_points = centerline_points[:_end]
+        track_widths = track_widths[:_end]
+
 # [LIMO] 중심선 점들이 끊김 없이 이어졌는지 확인 (크게 건너뛰면 경로 최적화에서 normals crossed 오류가 남)
 _jump = np.hypot(*np.diff(np.array(centerline_points), axis=0).T).max()
 print(f'중심선 점 {len(centerline_points)}개, 연속한 두 점 사이 최대 간격 {_jump:.1f}px')

@@ -55,6 +55,22 @@ tools/make_global_path.sh <지도이름>
   안 붙이면 `중심선이 50px 건너뜁니다`처럼 실패하고, 스크립트가 `--island`를 붙인 명령을 알려줍니다.
   리허설: `tools/make_global_path.sh exam_map --island`
 - yaml 안의 이미지 이름이 파일 이름과 달라도, 이미지가 `.png`여도 됩니다.
+- 기말 트랙(공지 기준 약 8 m × 22 m, 최소 폭 1 m)과 비슷한 지도로 시험해 봤습니다. 예제 매핑 이미지를 0.05 m/px 지도로 바꾼 것과
+  30 m × 20 m 가짜 트랙 8종(검은 점, 벽 틈, 한 구간만 넓거나 좁음)에서 모두 경로가 나왔습니다(한 지도에 2초 정도). 양쪽에 벽이 있는 트랙이라 `--island`는 붙이지 않습니다.
+
+#### 경로가 끝내 안 만들어질 때: 클릭 경로(비상용)
+
+```bash
+# 브링업, 로컬라이제이션을 켜서 RViz에 지도가 보이는 상태에서
+python3 tools/click_path.py maps/<지도이름>.yaml
+```
+- RViz 위 도구 막대에서 **Publish Point**를 고르고, 트랙 **가운데**를 달릴 순서대로 1~2 m마다 한 바퀴 클릭합니다(커브는 촘촘히).
+  클릭한 점은 자홍색 선(Click Path)으로 보입니다. 도구가 계속 선택돼 있어서 이어서 클릭하면 됩니다.
+- 터미널에서 Enter = 완료(고리로 닫고 부드럽게 다듬어 저장), `u` = 마지막 점 취소, `c` = 전부 지우기, `q` = 저장 안 하고 끝.
+- 저장 위치는 `src/Raceline-Optimization/outputs/click_path/traj_race_cl.csv`(가장 최근 경로)라서 `drive.launch.py`가 그대로 씁니다.
+  기본 방향으로 **클릭한 순서대로** 달립니다. 처음엔 `max_speed:=0.5`로 출발합니다.
+- 지도 yaml을 주면 벽에서 0.25 m보다 가까운 곳과 LIMO가 못 도는 급한 커브(반경 0.54 m 미만)를 경고합니다. 경고가 나오면 그 근처를 다시 클릭합니다.
+- 최적화된 레이싱 라인이 아니라 클릭한 점을 이은 경로입니다. 로봇은 움직이지 않습니다.
 
 ### 3. 주행 (터미널 3개)
 
@@ -133,6 +149,7 @@ IPv4 주소(예: `10.154.239.50`)가 LIMO IP입니다. `172.17.0.1`은 도커용
 | `patch_limo_base.sh` | 드라이버(`~/wego_ws`의 limo_base)에 Ackermann 오도메트리 패치를 확인, 적용, 빌드합니다. 몇 번 실행해도 안전합니다. 패치가 안 맞는 드라이버면 아무것도 바꾸지 않습니다. 자세한 내용과 되돌리기: [tools/patches/README.md](tools/patches/README.md) | `tools/patch_limo_base.sh` |
 | `make_global_path.sh` | `maps/<지도>.yaml`로 도커(`limo_raceline`) 안에서 `map_converter.py` → `main_globaltraj_f110.py`를 돌려 글로벌 경로를 만듭니다. 간격을 안 주면 되는 간격을 알아서 찾습니다. `--island`는 벽 없이 가운데 장애물 하나만 있는 연습실용입니다. | `tools/make_global_path.sh <지도> [간격] [--island]` |
 | `raceline_docker/Dockerfile` | 경로 최적화 패키지(scikit-image, quadprog, trajectory_planning_helpers, casadi)가 든 이미지. LIMO(arm64)용 빌드본이 Docker Hub `shjsjs4/limo_raceline`에 public으로 있습니다. | `sudo docker build -t limo_raceline tools/raceline_docker` |
+| `click_path.py` | 비상용 글로벌 경로. RViz Publish Point로 트랙을 따라 찍은 점을 부드러운 고리로 이어 `outputs/click_path/traj_race_cl.csv`로 저장합니다. 벽과 급커브를 경고합니다. | `python3 tools/click_path.py [maps/<지도>.yaml]` |
 | `scan_fit.py` | 지금 AMCL 위치에서 스캔이 지도 벽에 얼마나 맞는지 점수를 냅니다. `--fix`는 찍은 2D Pose 근처에서 가장 잘 맞는 위치를 찾아 80% 이상이면 AMCL에 보냅니다. `--search`는 지도 전체에서 찾아 후보만 보여 줍니다(약 20초, 대칭 트랙에선 거울 위치 주의). | `python3 tools/scan_fit.py maps/<지도>.yaml [--fix] [--search]` |
 | `lap_yaw_check.py` | 몇 바퀴 도는 동안 EKF, IMU, 바퀴 오도메트리, AMCL이 각각 몇 도 돌았다고 하는지 기록합니다. 한 바퀴는 360°여야 합니다. | `python3 tools/lap_yaw_check.py 180 > /tmp/lap.log` |
 | `odom_scale_test.py` | **로봇이 움직입니다.** 0.2 m/s로 3초 직진한 뒤, 오도메트리 거리를 라이다(정면 빔, 스캔 전체 ICP)와 비교합니다. 앞이 1.1 m 이상 비어 있어야 시작합니다. | `python3 tools/odom_scale_test.py 0.2 3.0` |
@@ -225,3 +242,16 @@ AMCL 설정 변경 (`ff17754`, `config/amcl_real.yaml`):
   AMCL이 비활성으로 멈췄습니다(map 좌표계 없음, 스캔 'queue is full'로 버림). 시험 날처럼 LIMO 화면(=1)에서 켜면 생기지 않습니다.
 - **이 기체는 회전이 명령의 20~40%만 나왔습니다**(IMU 기준, 0.5 m/s). 끝까지 꺾어도 실제 반경 약 2 m(사양 0.54 m).
   조향이 덜 꺾이는지(뻣뻣함) IMU가 작게 재는지는 아직 못 가렸습니다. 기체마다 다를 수 있으니 받은 기체가 크게 못 돌면 `max_speed`를 낮춥니다.
+
+## 작업 기록: 2026-12-14 (노트북, 기말 트랙 대비)
+
+- **큰 트랙 시험**: 30 m × 20 m(한 바퀴 약 70 m) 가짜 트랙으로 `make_global_path.sh`를 돌려 `map_converter.py`의 약점 두 개를 찾아 고쳤습니다.
+  트랙 안에 검은 점이 몇 개만 있어도(매핑 중 지나간 사람) 실패하던 것 → 0.4 m 미만의 떨어진 점은 지움.
+  한 구간만 보통 폭의 2.5배로 넓으면 실패하던 것 → 가장 넓은 곳이 보통 폭의 1.8배를 넘으면 보통 폭 기준으로 중심선을 찾음.
+- **기말 예제 매핑 이미지**(약 8 m × 22 m, 최소 폭 1 m): 예전 버전과 위 수정 모두 `중심선이 200px 건너뜁니다`로 실패했습니다.
+  중심선 고리 900점은 제대로 찾았는데, 갈림길에 남은 1점이 고리 뒤에 붙어서였습니다. 고리가 닫히고 95% 이상이면 남은 점을 버리게 고쳐서,
+  43 m 경로(가장 급한 커브 반경 1.11 m, 벽까지 최소 0.46 m)가 나왔습니다.
+- 연습실 링(`real_map2 --island`) 경로는 수정 전과 완전히 같습니다(차이 0).
+- **비상용 `tools/click_path.py`** 추가, `exam.rviz`에 Publish Point 도구와 Click Path(자홍) 표시 추가.
+  `exam.rviz`는 설치되는 파일이라 `git pull` 뒤에는 `colcon build --packages-select my_limo_planner`를 한 번 해야 반영됩니다.
+
