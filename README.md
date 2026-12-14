@@ -60,17 +60,24 @@ tools/make_global_path.sh <지도이름>
 
 #### 경로가 끝내 안 만들어질 때: 클릭 경로(비상용)
 
-```bash
-# 브링업, 로컬라이제이션을 켜서 RViz에 지도가 보이는 상태에서
-python3 tools/click_path.py maps/<지도이름>.yaml
-```
-- RViz 위 도구 막대에서 **Publish Point**를 고르고, 트랙 **가운데**를 달릴 순서대로 1~2 m마다 한 바퀴 클릭합니다(커브는 촘촘히).
-  클릭한 점은 자홍색 선(Click Path)으로 보입니다. 도구가 계속 선택돼 있어서 이어서 클릭하면 됩니다.
-- 터미널에서 Enter = 완료(고리로 닫고 부드럽게 다듬어 저장), `u` = 마지막 점 취소, `c` = 전부 지우기, `q` = 저장 안 하고 끝.
-- 저장 위치는 `src/Raceline-Optimization/outputs/click_path/traj_race_cl.csv`(가장 최근 경로)라서 `drive.launch.py`가 그대로 씁니다.
-  기본 방향으로 **클릭한 순서대로** 달립니다. 처음엔 `max_speed:=0.5`로 출발합니다.
-- 지도 yaml을 주면 벽에서 0.25 m보다 가까운 곳과 LIMO가 못 도는 급한 커브(반경 0.54 m 미만)를 경고합니다. 경고가 나오면 그 근처를 다시 클릭합니다.
-- 최적화된 레이싱 라인이 아니라 클릭한 점을 이은 경로입니다. 로봇은 움직이지 않습니다.
+`make_global_path.sh`가 실패하면 RViz에서 트랙을 따라 점을 찍어 경로를 만듭니다. **명령을 먼저 켜 두고** 점을 찍습니다
+(명령이 켜지기 전에 찍은 점은 저장되지 않습니다). 로봇은 움직이지 않습니다.
+
+| 순서 | 할 일 | 확인할 것 |
+|---|---|---|
+| ① | 터미널 A, B에서 브링업, 로컬라이제이션 켜기 (아래 3. 주행의 A, B와 같음) | RViz에 받은 지도가 보이는지 |
+| ② | 터미널 C에서 `cd ~/Documents/limo_final && python3 tools/click_path.py maps/<지도이름>.yaml` | `Click points along the middle of the track...` 안내가 나오는지 |
+| ③ | RViz 위 도구 막대에서 **Publish Point** 고르기 | |
+| ④ | 트랙 **가운데**를 **달릴 순서대로** 1~2 m마다 한 바퀴 클릭 (커브는 촘촘히, 벽에서 멀리) | 찍을 때마다 터미널에 `point N: x=... y=...`, RViz에 자홍색 선(Click Path) |
+| ⑤ | 잘못 찍었으면 터미널 C에서 `u` + Enter (마지막 점 취소), 처음부터는 `c` + Enter | `undo -> N points` |
+| ⑥ | 한 바퀴 다 찍었으면 터미널 C에서 **Enter** | `saved .../outputs/click_path/traj_race_cl.csv`, 경고가 없는지 |
+| ⑦ | 경고가 나오면 ② 부터 다시 (그 근처를 트랙 가운데 쪽으로, 커브는 더 넓게) | |
+| ⑧ | 3. 주행으로: 2D Pose Estimate → `scan_fit.py --fix` → `drive.launch.py max_speed:=0.5` | `[drive] 글로벌 경로:`가 `outputs/click_path/...`인지 |
+
+- 경고: 벽에서 0.25 m보다 가까운 곳, LIMO가 못 도는 급한 커브(반경 0.54 m 미만).
+- 기본 방향으로 **클릭한 순서대로** 달립니다. 반대로 돌면 `drive.launch.py direction:=1`.
+- 2D Pose Estimate는 점 찍기와 상관없습니다(점은 지도 좌표로 저장). 주행 전에만 맞추면 됩니다.
+- `q` + Enter = 저장 안 하고 끝. 최적화된 레이싱 라인이 아니라 클릭한 점을 부드럽게 이은 경로입니다.
 
 ### 3. 주행 (터미널 3개)
 
