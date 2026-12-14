@@ -111,6 +111,26 @@ source ~/Documents/limo_final/install/setup.bash
 - 속도: `... drive.launch.py max_speed:=0.8` (기본 1.0 m/s, 곡률 감속 하한 `min_speed` 기본 0.3)
 - 회피 없이 글로벌 경로만 따라가기: `... drive.launch.py avoid:=false`
 - 위치가 맞는지 점수만 보기: `python3 tools/scan_fit.py maps/<지도이름>.yaml` (벽 0.10 m 안 60%, 0.20 m 안 80% 이상이면 좋음)
+- 출발: C에 `drive.launch.py` 명령을 **입력만 해 두고**, 조교님의 "출발" 구호에 맞춰 Enter를 누릅니다. 출발 뒤에는 키보드, 마우스를 만지지 않습니다.
+- 2D Pose Estimate와 `--fix`는 출발 전에만 합니다. 멈췄다가 다시 시작할 때 위치를 다시 넣으면 패널티입니다(경기 규정).
+
+### 4. 경기 끝나고 지우기 (규정: 경기 뒤 5분 안에 Docker와 코드 제거)
+
+모든 터미널을 Ctrl+C로 끈 다음, 한 터미널에서 실행합니다.
+
+```bash
+# ① 드라이버 패치 되돌리기 (우리가 패치했을 때만 .orig가 있음, 1~2분)
+cd ~/wego_ws/src/limo_ros2/limo_base/src && [ -f limo_driver.cpp.orig ] && cp limo_driver.cpp.orig limo_driver.cpp && rm limo_driver.cpp.orig && cd ~/wego_ws && colcon build --packages-select limo_base
+
+# ② Docker 이미지 지우기 (sudo 비밀번호 입력)
+sudo docker rmi -f limo_raceline shjsjs4/limo_raceline:latest
+
+# ③ 코드 지우기 (받은 지도, 만든 경로도 같이 지워짐)
+cd ~ && rm -rf ~/Documents/limo_final
+```
+
+- ①은 조교님이 드라이버도 원래대로 돌려 달라고 할 때만 합니다. `.orig`가 없으면(원래 패치돼 있던 기체) 아무것도 하지 않습니다.
+- 확인: `sudo docker images`에 `limo_raceline`이 없고, `ls ~/Documents`에 `limo_final`이 없으면 끝입니다.
 
 ## 명령이 알아서 고르는 파일
 
