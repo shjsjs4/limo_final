@@ -28,7 +28,13 @@ colcon build --packages-select my_limo_planner && source install/setup.bash
 sudo docker pull shjsjs4/limo_raceline:latest && sudo docker tag shjsjs4/limo_raceline:latest limo_raceline
 ```
 
-④가 안 되면 저장소의 Dockerfile로 그 자리에서 만듭니다(약 4분 20초):
+④가 `authentication required - incorrect username or password`로 실패하면, 앞 사람이 리모에 남긴 Docker 로그인 정보가 틀린 것입니다.
+로그인 정보만 지우고 ④를 다시 합니다. 깔린 이미지는 지워지지 않습니다.
+```bash
+sudo docker logout
+```
+
+④가 다른 이유로 안 되면 저장소의 Dockerfile로 그 자리에서 만듭니다(약 4분 20초):
 `sudo docker build -t limo_raceline tools/raceline_docker`
 
 ### 2. 지도 넣고 글로벌 경로 만들기
