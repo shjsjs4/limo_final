@@ -32,6 +32,8 @@ parser = argparse.ArgumentParser(description='Generate optimal trajectory for F1
 parser.add_argument('--map_name', type=str, default='my_map', help='Name of the map (default: my_map)')
 parser.add_argument('--map_path', type=str, default='', help='Path to the map centerline (should be a .csv), defaults to inputs/tracks/<map_name>.csv')
 parser.add_argument('--export_path', type=str, default='', help='Path to copy from the filepath in the /outputs')
+# [LIMO] 좁은 트랙에서 'Problem not solvable'이면 make_global_path.sh 가 차 폭(안전거리 포함)을 줄여 다시 돌린다
+parser.add_argument('--width_opt', type=float, default=0.0, help='override optim_opts width_opt [m] (0 = use f110.ini)')
 
 args = parser.parse_args()
 
@@ -185,6 +187,10 @@ if opt_type == 'shortest_path':
 
 elif opt_type in ['mincurv', 'mincurv_iqp']:
     pars["optim_opts"] = json.loads(parser.get('OPTIMIZATION_OPTIONS', 'optim_opts_mincurv'))
+
+if args.width_opt > 0:
+    print(f'width_opt {pars["optim_opts"]["width_opt"]} -> {args.width_opt} m')
+    pars["optim_opts"]["width_opt"] = args.width_opt
 
 elif opt_type == 'mintime':
     pars["curv_calc_opts"] = json.loads(parser.get('GENERAL_OPTIONS', 'curv_calc_opts'))

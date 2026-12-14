@@ -85,17 +85,30 @@ CSV=$RO/outputs/$TRACK/traj_race_cl.csv
 LOG=$(mktemp)
 trap 'rm -f "$LOG"' EXIT
 
+# Car width for the optimizer (f110.ini width_opt 0.7 m, safety distance included). If a narrow track makes the
+# optimizer fail with "Problem not solvable", retry with a narrower width: less room to the walls, but a path.
+WIDTHS="0 0.6 0.5"      # 0 = the f110.ini value
 ok=0
+WOPT=0
 for STEP in $STEP_LIST; do
-    rm -f "$CSV"     # never report a path left over from an earlier run
-    STEPS="${PRE}python3 map_converter.py $TRACK $STEP && python3 main_globaltraj_f110.py --map_name $TRACK"
-    echo "== spacing ${STEP}px: $STEPS"
-    # --user: output files belong to you, not root
-    if $DOCKER run --rm -v "$RO":/work --user "$(id -u):$(id -g)" limo_raceline bash -c "$STEPS" 2>&1 | tee "$LOG" \
-            && [ -f "$CSV" ]; then
-        ok=1
+    for WOPT in $WIDTHS; do
+        rm -f "$CSV"     # never report a path left over from an earlier run
+        WARG=""
+        [ "$WOPT" != 0 ] && WARG=" --width_opt $WOPT"
+        STEPS="${PRE}python3 map_converter.py $TRACK $STEP && python3 main_globaltraj_f110.py --map_name $TRACK$WARG"
+        echo "== spacing ${STEP}px: $STEPS"
+        # --user: output files belong to you, not root
+        if $DOCKER run --rm -v "$RO":/work --user "$(id -u):$(id -g)" limo_raceline bash -c "$STEPS" 2>&1 | tee "$LOG" \
+                && [ -f "$CSV" ]; then
+            ok=1
+            break 2
+        fi
+        if grep -q "Problem not solvable" "$LOG"; then
+            echo "== the track is too narrow for this car width, trying a narrower one"
+            continue
+        fi
         break
-    fi
+    done
     if grep -q "spline normals are crossed" "$LOG"; then
         echo "== spacing ${STEP}px is too fine for this track, trying a bigger one"
         continue
@@ -129,5 +142,9 @@ if radius < LIMO_MIN_RADIUS:
     print(f'  WARNING: tighter than the LIMO can turn ({LIMO_MIN_RADIUS} m). It will cut that corner; '
           'drive slowly there and watch the walls.')
 EOF
+if [ "$WOPT" != 0 ]; then
+    echo "  NOTE: narrow track, made with car width ${WOPT} m instead of 0.7 m: the path runs closer to the walls."
+    echo "        Start slowly (max_speed:=0.5) and watch the narrow parts."
+fi
 echo "  (spacing ${STEP}px) drive.launch.py uses the newest path, so just run:"
 echo "  ros2 launch my_limo_planner drive.launch.py"

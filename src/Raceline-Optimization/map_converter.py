@@ -114,7 +114,12 @@ THRESHOLD = 0.45 # You should play around with this number. Is you say hairy lin
 # 그 밖의 지도(연습실 링 1.15배, 시뮬레이션 my_map 1.41배)는 예전과 똑같이 처리해서 같은 경로가 나온다.
 _med = np.median(dist_closed[skeletonize(dist_closed > 0)])
 _ref = _med if dist_closed.max() > 1.8 * _med else dist_closed.max()
-centers = dist_closed > THRESHOLD*_ref
+# [LIMO] 문턱값 상한 0.3 m: 넓은 곳(4 m)과 좁은 곳(2 m)이 섞인 트랙은 45% 문턱값이 좁은 곳 가운데보다 커져서
+# 고리가 끊겼다(12-14, 22x8 m 가짜 트랙 A/B/C). 0.3 m 이면 폭 0.8 m 넘는 통로는 항상 남고(기말 최소 폭 1 m),
+# 0.8 m 보다 좁은 섬 틈새는 계속 막힌다. 연습실 링(0.28 m)은 상한에 안 걸려서 경로가 그대로다.
+_thr = min(THRESHOLD * _ref, 0.30 / _res)
+print(f'중심선 문턱값 {_thr * _res:.2f} m (가장 넓은 곳 {dist_closed.max() * _res:.2f} m, 보통 {_med * _res:.2f} m)')
+centers = dist_closed > _thr
 plt.figure(figsize=(10, 10))
 plt.imshow(centers, origin='lower', cmap='gray')
 
@@ -322,6 +327,12 @@ transformed_data += np.array([orig_x, orig_y, 0, 0])
 
 # Safety margin
 transformed_data -= np.array([0, 0, TRACK_WIDTH_MARGIN, TRACK_WIDTH_MARGIN])
+
+# [LIMO] 한쪽 폭 상한 1.2 m: 넓은 구간(한쪽 2 m)과 급한 커브가 붙어 있으면 최적화 전처리에서 폭 방향 법선끼리 겹쳐
+# 점 간격을 어떻게 바꿔도 'spline normals are crossed'가 났다(12-14, 아령 모양 가짜 트랙). LIMO 는 그 넓이를 다 쓸 필요가 없다.
+# 연습실 링(한쪽 0.6 m)과 시뮬레이션 트랙(1.05 m)은 상한에 안 걸린다.
+MAX_HALF_WIDTH = 1.2
+transformed_data[:, 2:] = np.minimum(transformed_data[:, 2:], MAX_HALF_WIDTH)
 
 
 # In[185]:
