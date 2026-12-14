@@ -69,6 +69,20 @@ map_img = raw_map_img.copy()
 map_img[map_img <= 210.] = 0
 map_img[map_img > 210.] = 1
 
+# [LIMO] 트랙 안의 작은 검은 점(매핑 중 지나간 사람 다리, 라이다 잡음)을 지운다. 점마다 중심선이 그 둘레로
+# 고리를 만들어서, 점 몇 개만 있어도 '고리 모양이 아닙니다' / '건너뜁니다'로 실패했다(12-14, 30x20 m 트랙 시험).
+# 가장 긴 변이 SPECK_MAX_M 보다 작고 다른 벽과 떨어진 덩어리만 지운다. 연습실 가운데 섬(수 m)은 남는다.
+SPECK_MAX_M = 0.4
+with open(f"maps/{MAP_NAME}.yaml") as _f:
+    _res = float(yaml.safe_load(_f)['resolution'])
+_labels, _n = scipy.ndimage.label(map_img == 0, structure=np.ones((3, 3)))
+_removed = 0
+for _i, _sl in enumerate(scipy.ndimage.find_objects(_labels), start=1):
+    if max(_sl[0].stop - _sl[0].start, _sl[1].stop - _sl[1].start) * _res < SPECK_MAX_M:
+        map_img[_sl][_labels[_sl] == _i] = 1
+        _removed += 1
+print(f'트랙 안의 작은 점 {_removed}개 지움 ({SPECK_MAX_M} m 미만)')
+
 map_height = map_img.shape[0]
 # map_width = map_img.shape[1]
 map_img
@@ -94,7 +108,13 @@ plt.imshow(dist_transform, cmap='gray', origin='lower')
 
 # Threshold the distance transform to create a binary image
 THRESHOLD = 0.45 # You should play around with this number. Is you say hairy lines generated, either clean the map so it is more curvy or increase this number
-centers = dist_closed > THRESHOLD*dist_closed.max()
+# [LIMO] 기준 폭: 예전에는 지도에서 가장 넓은 곳(dist_closed.max())이라, 출발 구역처럼 한 곳만 넓으면
+# 문턱값이 좁은 구간의 폭보다 커져서 중심선이 끊겼다(12-14 시험: 1.6 m 트랙에 4 m 구간 하나 -> 실패).
+# 가장 넓은 곳이 트랙의 보통 폭(빈 공간 뼈대 위 거리의 중앙값)의 1.8배를 넘을 때만 보통 폭을 기준으로 쓴다.
+# 그 밖의 지도(연습실 링 1.15배, 시뮬레이션 my_map 1.41배)는 예전과 똑같이 처리해서 같은 경로가 나온다.
+_med = np.median(dist_closed[skeletonize(dist_closed > 0)])
+_ref = _med if dist_closed.max() > 1.8 * _med else dist_closed.max()
+centers = dist_closed > THRESHOLD*_ref
 plt.figure(figsize=(10, 10))
 plt.imshow(centers, origin='lower', cmap='gray')
 
