@@ -78,14 +78,15 @@ tools/make_global_path.sh <지도이름>
 | ① | 터미널 A, B에서 브링업, 로컬라이제이션 켜기 (아래 3. 주행의 A, B와 같음) | RViz에 받은 지도가 보이는지 |
 | ② | 터미널 C에서 `cd ~/Documents/limo_final && python3 tools/click_path.py maps/<지도이름>.yaml` | `Click points along the middle of the track...` 안내가 나오는지 |
 | ③ | RViz 위 도구 막대에서 **Publish Point** 고르기 | |
-| ④ | 트랙 **가운데**를 **달릴 순서대로** 1~2 m마다 한 바퀴 클릭 (커브는 촘촘히, 벽에서 멀리) | 찍을 때마다 터미널에 `point N: x=... y=...`, RViz에 자홍색 선(Click Path) |
+| ④ | 트랙 **가운데**를 **달릴 순서대로(기말: 시계방향)** 1~2 m마다 한 바퀴 클릭 (커브는 촘촘히, 벽에서 멀리) | 찍을 때마다 터미널에 `point N: x=... y=...`, RViz에 자홍색 선(Click Path) |
 | ⑤ | 잘못 찍었으면 터미널 C에서 `u` + Enter (마지막 점 취소), 처음부터는 `c` + Enter | `undo -> N points` |
 | ⑥ | 한 바퀴 다 찍었으면 터미널 C에서 **Enter** | `saved .../outputs/click_path/traj_race_cl.csv`, 경고가 없는지 |
 | ⑦ | 경고가 나오면 ② 부터 다시 (그 근처를 트랙 가운데 쪽으로, 커브는 더 넓게) | |
 | ⑧ | 3. 주행으로: 2D Pose Estimate → `scan_fit.py --fix` → `drive.launch.py max_speed:=0.5` | `[drive] 글로벌 경로:`가 `outputs/click_path/...`인지 |
 
 - 경고: 벽에서 0.25 m보다 가까운 곳, LIMO가 못 도는 급한 커브(반경 0.54 m 미만).
-- 기본 방향으로 **클릭한 순서대로** 달립니다. 반대로 돌면 `drive.launch.py direction:=1`.
+- 기본 방향으로 **클릭한 순서대로** 달립니다. 그래서 클릭 경로에는 `direction:=1`을 **붙이지 않습니다**(시계방향으로 찍었으면 시계방향으로 달림).
+  반대로 돌면 그때만 `drive.launch.py direction:=1`.
 - 2D Pose Estimate는 점 찍기와 상관없습니다(점은 지도 좌표로 저장). 주행 전에만 맞추면 됩니다.
 - `q` + Enter = 저장 안 하고 끝. 최적화된 레이싱 라인이 아니라 클릭한 점을 부드럽게 이은 경로입니다.
 
@@ -102,7 +103,7 @@ source ~/Documents/limo_final/install/setup.bash
 | A | `ros2 launch my_limo_planner bringup_real.launch.py` | |
 | B | `ros2 launch my_limo_planner localization_real.launch.py` | 출력된 `[localization] 지도:`가 받은 지도인지. RViz가 자동으로 뜨면 **2D Pose Estimate** 찍기 |
 | C | `cd ~/Documents/limo_final && python3 tools/scan_fit.py maps/<지도이름>.yaml --fix` | **위치 보정.** `SENT`가 나오고, RViz에서 빨간 라이다 점이 벽에 겹치는지 |
-| C | `ros2 launch my_limo_planner drive.launch.py` | 출력된 `[drive] 글로벌 경로:`가 받은 지도의 경로인지 |
+| C | `ros2 launch my_limo_planner drive.launch.py direction:=1` | 출력된 `[drive] 글로벌 경로:`가 받은 지도의 경로인지. **시계방향**으로 출발하는지 |
 
 **위치 보정(`--fix`)은 꼭 합니다.** 2D Pose Estimate를 손으로 찍으면 0.3~1.7 m씩 어긋납니다(12-13 리허설).
 통로가 1 m 남짓이라 이만큼 틀리면 차가 벽으로 가서 긴급 정지와 후진만 반복합니다.
@@ -113,11 +114,13 @@ source ~/Documents/limo_final/install/setup.bash
 
 - RC 리모컨은 끄고 출발합니다. 코드로 안 움직이면 `control_mode`가 1인지 확인합니다:
   `ros2 topic echo --once /limo_status --field control_mode`
-- 반대 방향으로 돌면: C를 Ctrl+C로 끄고 `ros2 launch my_limo_planner drive.launch.py direction:=1`
+- **기말 트랙은 시계방향(12-16 조교 공지)이라 `direction:=1`을 꼭 붙입니다.** 안 붙이면(기본 `-1`) 반시계로 달립니다.
+  `make_global_path.sh`가 만든 경로는 항상 시계방향 순서로 저장되고, `direction:=1`은 그 순서대로 달립니다.
+  RViz에서 거꾸로 가면 C를 Ctrl+C로 끄고 `direction:=-1`로 다시 켭니다.
 - 속도: `... drive.launch.py max_speed:=0.8` (기본 1.0 m/s, 곡률 감속 하한 `min_speed` 기본 0.3)
 - 회피 없이 글로벌 경로만 따라가기: `... drive.launch.py avoid:=false`
 - 위치가 맞는지 점수만 보기: `python3 tools/scan_fit.py maps/<지도이름>.yaml` (벽 0.10 m 안 60%, 0.20 m 안 80% 이상이면 좋음)
-- 출발: C에 `drive.launch.py` 명령을 **입력만 해 두고**, 조교님의 "출발" 구호에 맞춰 Enter를 누릅니다. 출발 뒤에는 키보드, 마우스를 만지지 않습니다.
+- 출발: C에 `ros2 launch my_limo_planner drive.launch.py direction:=1` 명령을 **입력만 해 두고**, 조교님의 "출발" 구호에 맞춰 Enter를 누릅니다. 출발 뒤에는 키보드, 마우스를 만지지 않습니다.
 - 2D Pose Estimate와 `--fix`는 출발 전에만 합니다. 멈췄다가 다시 시작할 때 위치를 다시 넣으면 패널티입니다(경기 규정).
 
 ### 4. 경기 끝나고 지우기 (규정: 경기 뒤 5분 안에 Docker와 코드 제거)
